@@ -1,0 +1,6 @@
+.build/
+.swiftpm/
+dist/
+Resources/Icons/
+Resources/Assets.xcassets/
+.DS_Store

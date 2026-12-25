@@ -1,0 +1,423 @@
+import AppKit
+import Darwin
+import SwiftUI
+import PrismCoreBridge
+import PrismDesign
+import PrismWire
+
+@MainActor
+final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    let store = PrismStore()
+    var dropzoneController: FloatingDropzoneController?
+    weak var mainWindow: NSWindow?
+    var openWindowByID: ((String) -> Void)?
+    var isTerminating = false
+    let startedInBackground: Bool = {
+        let args = CommandLine.arguments
+        return args.contains("--background") || args.contains("--minimized")
+    }()
+
+    func registerOpenWindow(_ action: OpenWindowAction) {
+        openWindowByID = { id in
+            action(id: id)
+        }
+        store.onOpenWindowID = { id in
+            NSApp.activate(ignoringOtherApps: true)
+            action(id: id)
+        }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Prism handles all networking in Rust (reqwest); zero out Foundation's idle URLCache.
+        URLCache.shared = URLCache(memoryCapacity: 0, diskCapacity: 0)
+
+        dropzoneController = FloatingDropzoneController(store: store)
+
+        store.onShowMainWindow = { [weak self] in
+            self?.bringMainWindowToFront()
+        }
+        store.onDropzoneVisibilityChanged = { [weak self] visible in
+            self?.dropzoneController?.setVisible(visible)
+        }
+        store.onQuitRequested = { [weak self] in
+            self?.performGracefulQuit()
+        }
+        store.onAppearanceChanged = { [weak self] appearance in
+            self?.applyGlobalAppAppearance(appearance)
+        }
+        store.isMainWindowVisible = { [weak self] in
+            self?.mainWindow?.isVisible == true
+        }
+
+        if startedInBackground {
+            NSApp.setActivationPolicy(.accessory)
+        } else {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+
+        // macOS 26 natively resolves Light/Dark Dock icons from Assets.car without decoding a 1024px .icns bitmap into RAM.
+        if Bundle.main.url(forResource: "Assets", withExtension: "car") == nil {
+            applyAdaptiveApplicationIcon()
+            DistributedNotificationCenter.default().addObserver(
+                self,
+                selector: #selector(interfaceThemeChanged),
+                name: Notification.Name("AppleInterfaceThemeChangedNotification"),
+                object: nil
+            )
+        }
+
+        Task {
+            await store.boot()
+            applyGlobalAppAppearance(store.settings.appearance)
+            handleLaunchArguments(CommandLine.arguments)
+            if startedInBackground || store.settings.general.startMinimized {
+                if let win = mainWindow {
+                    mainWindow = nil
+                    win.close()
+                }
+                if store.settings.general.hideDockIcon {
+                    NSApp.setActivationPolicy(.accessory)
+                }
+            }
+        }
+    }
+
+    /// Synchronizes AppKit-level `NSApp.appearance` so every window titlebar, menu, sheet, open panel,
+    /// and floating NSPanel switches Light/Dark consistently alongside SwiftUI views.
+    func applyGlobalAppAppearance(_ appearance: AppearanceSettings) {
+        switch appearance.theme {
+        case "light":
+            NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark":
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        default:
+            NSApp.appearance = nil
+        }
+    }
+
+    @objc private func interfaceThemeChanged() {
+        applyAdaptiveApplicationIcon()
+    }
+
+    private func applyAdaptiveApplicationIcon() {
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        if isDark,
+           let darkURL = Bundle.main.url(forResource: "AppIcon-Dark", withExtension: "icns"),
+           let darkImg = NSImage(contentsOf: darkURL)
+        {
+            NSApp.applicationIconImage = darkImg
+        } else if let lightURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+                  let lightImg = NSImage(contentsOf: lightURL)
+        {
+            NSApp.applicationIconImage = lightImg
+        }
+    }
+
+    func attachMainWindow(_ window: NSWindow) {
+        guard mainWindow !== window else { return }
+        mainWindow = window
+        window.delegate = self
+    }
+
+    /// Intercepts the top-left native red close traffic light button:
+    /// genuinely closes the SwiftUI window when `closeToTray` is enabled, tears down `MainSplitView`
+    /// (`isMainSceneMounted = false`), and returns freed malloc magazines back to macOS via
+    /// `malloc_zone_pressure_relief` while Prism continues running in the menu bar.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === mainWindow, !isTerminating else { return true }
+        if store.settings.general.closeToTray && !store.settings.general.hideTrayIcon {
+            mainWindow = nil
+            store.isMainSceneMounted = false
+            if store.settings.general.hideDockIcon {
+                NSApp.setActivationPolicy(.accessory)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                malloc_zone_pressure_relief(nil, 0)
+            }
+            return true
+        } else {
+            performGracefulQuit()
+            return false
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow, win === mainWindow else { return }
+        mainWindow = nil
+        if !isTerminating {
+            store.isMainSceneMounted = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                malloc_zone_pressure_relief(nil, 0)
+            }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            bringMainWindowToFront()
+        }
+        return true
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Task { @MainActor in
+            for url in urls {
+                if url.isFileURL && url.pathExtension.lowercased() == "torrent" {
+                    store.activeTorrentSource = url.path
+                    bringMainWindowToFront()
+                } else if url.scheme?.lowercased() == "magnet" {
+                    store.activeTorrentSource = url.absoluteString
+                    bringMainWindowToFront()
+                } else {
+                    await store.addURL(url.absoluteString)
+                    bringMainWindowToFront()
+                }
+            }
+        }
+    }
+
+    /// Ensures `⌘Q`, Dock Quit, and OS logout ALWAYS checkpoint SQLite and cleanly remove `ipc.json`.
+    func applicationWillTerminate(_ notification: Notification) {
+        isTerminating = true
+        store.shutdownSync()
+    }
+
+    func bringMainWindowToFront() {
+        store.isMainSceneMounted = true
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        if let win = mainWindow ?? NSApp.windows.first(where: { $0.canBecomeMain && $0.isVisible }) {
+            win.makeKeyAndOrderFront(nil)
+        } else if let open = openWindowByID {
+            open("main")
+            DispatchQueue.main.async { [weak self] in
+                NSApp.activate(ignoringOtherApps: true)
+                self?.mainWindow?.makeKeyAndOrderFront(nil)
+            }
+        }
+    }
+
+    func performGracefulQuit() {
+        guard !isTerminating else { return }
+        isTerminating = true
+        store.shutdownSync()
+        NSApp.terminate(nil)
+    }
+
+    private func handleLaunchArguments(_ args: [String]) {
+        for arg in args.dropFirst() where !arg.hasPrefix("--") {
+            if arg.lowercased().hasPrefix("magnet:") || arg.lowercased().hasSuffix(".torrent") {
+                store.activeTorrentSource = arg
+                bringMainWindowToFront()
+            } else if arg.contains("://") {
+                Task {
+                    await store.addURL(arg)
+                    bringMainWindowToFront()
+                }
+            }
+        }
+    }
+}
+
+/// One-shot NSWindow resolver that hooks `viewDidMoveToWindow` once without firing on every SwiftUI update.
+private final class WindowBridgeNSView: NSView {
+    var onResolve: ((NSWindow) -> Void)?
+    private weak var resolvedWindow: NSWindow?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let win = window, win !== resolvedWindow else { return }
+        resolvedWindow = win
+        onResolve?(win)
+    }
+}
+
+private struct MainWindowAccessor: NSViewRepresentable {
+    let onResolve: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> WindowBridgeNSView {
+        let view = WindowBridgeNSView()
+        view.onResolve = onResolve
+        return view
+    }
+
+    func updateNSView(_ nsView: WindowBridgeNSView, context: Context) {
+        // Intentionally empty: window is bound once in `viewDidMoveToWindow()`.
+    }
+}
+
+/// Isolated leaf label for `MenuBarExtra` so 4 Hz download speed updates NEVER invalidate `AppGraph`.
+/// Also captures `@Environment(\.openWindow)` at launch so `--background` and closed-to-tray sessions can reopen `"main"`.
+private struct MenuBarStatusLabel: View {
+    let store: PrismStore
+    let onRegisterOpenWindow: (OpenWindowAction) -> Void
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: store.activeDownloadCount > 0
+                  ? "arrow.down.circle.fill"
+                  : "arrow.down.circle")
+            if store.totalDownloadSpeed > 0 {
+                Text(PrismFormat.speed(store.totalDownloadSpeed))
+                    .font(.caption2.monospacedDigit())
+            }
+        }
+        .onAppear {
+            onRegisterOpenWindow(openWindow)
+        }
+    }
+}
+
+/// Thin wrapper so auxiliary windows observe global appearance, accent tint, and lightweight mode
+/// inside their own view graph rather than invalidating `App.body`.
+private struct ToolWindowContainer<Content: View>: View {
+    let store: PrismStore
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .prismThemed(appearance: store.settings.appearance)
+    }
+}
+
+/// Hosts `MainSplitView` only while the main window is visible so closing to menu bar genuinely
+/// tears down `NavigationSplitView`, `NSToolbar`, `AttributeGraph`, and Liquid Glass backing views.
+private struct MainWindowHost: View {
+    let store: PrismStore
+    let onAttachWindow: (NSWindow) -> Void
+    let onRegisterOpenWindow: (OpenWindowAction) -> Void
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Group {
+            if store.isMainSceneMounted {
+                MainSplitView(store: store)
+                    .background(MainWindowAccessor(onResolve: onAttachWindow))
+            } else {
+                Color.clear
+            }
+        }
+        .prismThemed(appearance: store.settings.appearance)
+        .onAppear {
+            store.isMainSceneMounted = true
+            onRegisterOpenWindow(openWindow)
+        }
+        .frame(minWidth: 680, minHeight: 440)
+    }
+}
+
+@main
+struct PrismMacApp: App {
+    @NSApplicationDelegateAdaptor(PrismAppDelegate.self) private var appDelegate
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Scene {
+        // 1. Primary macOS 26+ Liquid Glass Split Window (native top-left Red/Yellow/Green traffic lights)
+        Window("Prism", id: "main") {
+            MainWindowHost(
+                store: appDelegate.store,
+                onAttachWindow: { window in appDelegate.attachMainWindow(window) },
+                onRegisterOpenWindow: { action in appDelegate.registerOpenWindow(action) }
+            )
+        }
+        .defaultLaunchBehavior(appDelegate.startedInBackground ? .suppressed : .presented)
+        .restorationBehavior(.disabled)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 1120, height: 720)
+        .windowToolbarStyle(.unified)
+        .commands {
+            CommandGroup(after: .appVisibility) {
+                Button("显示 Prism 主窗口") {
+                    openWindow(id: "main")
+                    appDelegate.bringMainWindowToFront()
+                }
+                .keyboardShortcut("0", modifiers: .command)
+            }
+            CommandMenu("工具箱") {
+                Button("站点爬虫 (Site Grabber)…") {
+                    openWindow(id: "grabber")
+                }
+                .keyboardShortcut("1", modifiers: [.command, .shift])
+
+                Button("媒体工坊 (FFmpeg 转码与体积瘦身)…") {
+                    openWindow(id: "media-tools")
+                }
+                .keyboardShortcut("2", modifiers: [.command, .shift])
+
+                Button("Hugging Face 模型下载…") {
+                    openWindow(id: "huggingface")
+                }
+                .keyboardShortcut("3", modifiers: [.command, .shift])
+
+                Divider()
+
+                Button("切换桌面液态玻璃悬浮球") {
+                    appDelegate.store.toggleDropzone()
+                }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+            }
+        }
+
+        // 2. Retained Power Tools (Site Grabber, FFmpeg Media Tools, Hugging Face) — NO Prism Send!
+        Window("站点爬虫", id: "grabber") {
+            ToolWindowContainer(store: appDelegate.store) {
+                SiteGrabberView(store: appDelegate.store)
+            }
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 860, height: 560)
+        .windowToolbarStyle(.unified)
+
+        Window("媒体工坊", id: "media-tools") {
+            ToolWindowContainer(store: appDelegate.store) {
+                MediaToolsView(store: appDelegate.store)
+            }
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 780, height: 560)
+        .windowToolbarStyle(.unified)
+
+        Window("Hugging Face 模型下载", id: "huggingface") {
+            ToolWindowContainer(store: appDelegate.store) {
+                HuggingFaceView(store: appDelegate.store)
+            }
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 800, height: 580)
+        .windowToolbarStyle(.unified)
+
+        // 3. Native macOS Settings (⌘,)
+        Settings {
+            ToolWindowContainer(store: appDelegate.store) {
+                PrismSettingsView(store: appDelegate.store)
+            }
+        }
+        .windowResizability(.contentMinSize)
+
+        // 4. Native macOS MenuBarExtra Tray
+        // Strictly guarded against macOS 26/27 KVO re-entrant `isInserted` write-backs!
+        MenuBarExtra(
+            isInserted: Binding(
+                get: { appDelegate.store.showMenuBarIcon },
+                set: { inserted in
+                    appDelegate.store.setMenuBarIconVisible(inserted)
+                }
+            )
+        ) {
+            PrismMenuBarView(store: appDelegate.store)
+        } label: {
+            MenuBarStatusLabel(store: appDelegate.store) { action in
+                appDelegate.registerOpenWindow(action)
+            }
+        }
+    }
+}

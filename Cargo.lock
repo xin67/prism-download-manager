@@ -4906,6 +4906,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "prism-ffi"
+version = "1.4.4"
+dependencies = [
+ "anyhow",
+ "libc",
+ "prism-core",
+ "prism-native-host",
+ "prism-torrent",
+ "prism-video",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "prism-native-host"
 version = "1.4.4"
 dependencies = [

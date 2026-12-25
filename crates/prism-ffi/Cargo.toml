@@ -1,0 +1,28 @@
+[package]
+name = "prism-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "C-ABI static bridge over prism-core for the macOS 26+ native SwiftUI shell (no prism-send / WebView bloat)."
+
+[lib]
+name = "prism_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+prism-core = { workspace = true }
+prism-native-host = { path = "../prism-native-host" }
+prism-torrent = { path = "../prism-torrent" }
+prism-video = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+tracing-appender = "0.2"
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = { workspace = true }
