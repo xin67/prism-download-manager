@@ -410,24 +410,29 @@ struct PrismSettingsView: View {
 
     private var videoTab: some View {
         Form {
-            Section("托管流媒体工具链 (yt-dlp / FFmpeg / Deno)") {
+            Section("流媒体工具链（优先复用本机 Homebrew / PATH 组件，启动不自动下载）") {
                 toolRow(name: "yt-dlp 解析器", info: toolStatus?.ytDlp)
                 toolRow(name: "FFmpeg 混流与转码", info: toolStatus?.ffmpeg)
+                toolRow(name: "FFprobe 媒体探测", info: toolStatus?.ffprobe)
                 toolRow(name: "Deno JS 运行时", info: toolStatus?.deno)
 
-                HStack {
-                    Toggle("每日后台自动更新 yt-dlp 提取器", isOn: Binding(
-                        get: { store.settings.video.autoUpdate },
-                        set: { v in Task { await store.patchSettings(["video": ["autoUpdate": v]]) } }
-                    ))
+                HStack(spacing: 10) {
+                    Button("重新检测本机组件") {
+                        Task {
+                            toolStatus = try? await store.client.invoke("tool_status")
+                        }
+                    }
+                    .controlSize(.small)
+
                     Spacer()
+
                     Button {
                         refreshVideoTools(update: true)
                     } label: {
                         if isUpdatingTools {
                             ProgressView().controlSize(.small)
                         } else {
-                            Text("检测并更新组件")
+                            Text("手动下载 / 更新托管组件")
                         }
                     }
                     .prismGlassButton(prominent: true)
@@ -501,11 +506,28 @@ struct PrismSettingsView: View {
 
     @ViewBuilder
     private func toolRow(name: String, info: ToolInfo?) -> some View {
-        HStack {
-            Text(name)
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                if let path = info?.path, !path.isEmpty {
+                    Text(path)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
             Spacer()
             if let info {
-                Text("\(info.version ?? info.source) (\(info.source))")
+                let sourceLabel: String = {
+                    switch info.source {
+                    case "system": return "本机组件"
+                    case "managed": return "Prism 托管"
+                    case "custom": return "自定义路径"
+                    default: return "未安装"
+                    }
+                }()
+                Text(info.version.map { "\($0) · \(sourceLabel)" } ?? sourceLabel)
                     .font(.caption.monospaced())
                     .foregroundStyle(info.source == "missing" ? PrismPalette.paused : PrismPalette.completed)
             } else {

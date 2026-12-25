@@ -100,6 +100,43 @@ fn raise_open_file_limit() {
     }
 }
 
+/// macOS GUI `.app` bundles launched from Finder/Dock/Spotlight inherit a minimal `PATH`
+/// (`/usr/bin:/bin:/usr/sbin:/sbin`) that omits Homebrew and user tool directories.
+/// Augment `PATH` once at single-threaded startup before Tokio threads spawn so `prism-video`
+/// detects local `yt-dlp`, `ffmpeg`, `ffprobe`, and `deno` installations automatically.
+#[cfg(target_os = "macos")]
+fn ensure_macos_tool_path() {
+    static PATH_INIT: OnceLock<()> = OnceLock::new();
+    PATH_INIT.get_or_init(|| {
+        let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+            .map(|v| std::env::split_paths(&v).collect())
+            .unwrap_or_default();
+        let mut extras = vec![
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/opt/homebrew/sbin"),
+            PathBuf::from("/usr/local/bin"),
+            PathBuf::from("/usr/local/sbin"),
+        ];
+        if let Some(home) = std::env::var_os("HOME") {
+            let h = PathBuf::from(home);
+            extras.push(h.join(".deno/bin"));
+            extras.push(h.join(".local/bin"));
+            extras.push(h.join(".cargo/bin"));
+        }
+        let mut changed = false;
+        for dir in extras {
+            if !dirs.iter().any(|existing| existing == &dir) {
+                dirs.push(dir);
+                changed = true;
+            }
+        }
+        if changed && let Ok(joined) = std::env::join_paths(dirs) {
+            // SAFETY: invoked once before Tokio worker threads or child processes are spawned.
+            unsafe { std::env::set_var("PATH", joined) };
+        }
+    });
+}
+
 fn write_error(error_out: *mut *mut c_char, msg: impl Into<String>) {
     if error_out.is_null() {
         return;
@@ -139,6 +176,8 @@ pub unsafe extern "C" fn prism_runtime_start(
 ) -> *mut PrismRuntime {
     #[cfg(unix)]
     raise_open_file_limit();
+    #[cfg(target_os = "macos")]
+    ensure_macos_tool_path();
 
     let parsed_opts: StartOptions = if options_json.is_null() {
         StartOptions::default()
@@ -251,23 +290,9 @@ pub unsafe extern "C" fn prism_runtime_start(
         });
     }
 
-    // Background yt-dlp / deno auto-updater
-    if core.settings().video.auto_update {
-        let core_for_tools = core.clone();
-        rt.spawn(async move {
-            if let Err(e) = core_for_tools.ensure_tools().await {
-                tracing::warn!("video tools check: {e:#}");
-            }
-            loop {
-                tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
-                if core_for_tools.settings().video.auto_update
-                    && let Err(e) = core_for_tools.update_ytdlp().await
-                {
-                    tracing::warn!("yt-dlp update: {e:#}");
-                }
-            }
-        });
-    }
+    // Video tools (yt-dlp / ffmpeg / ffprobe / deno) are NEVER auto-downloaded on startup:
+    // Prism detects local Homebrew/system installations via augmented PATH and only downloads
+    // managed copies if explicitly requested by the user in Settings › Video Tools.
 
     Box::into_raw(Box::new(PrismRuntime {
         rt,
