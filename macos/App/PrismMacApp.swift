@@ -12,6 +12,7 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
     weak var mainWindow: NSWindow?
     var openWindowByID: ((String) -> Void)?
     var isTerminating = false
+    private var hasCompletedAsyncShutdown = false
     let startedInBackground: Bool = {
         let args = CommandLine.arguments
         return args.contains("--background") || args.contains("--minimized")
@@ -167,21 +168,47 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
     func application(_ application: NSApplication, open urls: [URL]) {
         Task { @MainActor in
             for url in urls {
-                if url.isFileURL && url.pathExtension.lowercased() == "torrent" {
-                    store.activeTorrentSource = url.path
-                    bringMainWindowToFront()
-                } else if url.scheme?.lowercased() == "magnet" {
+                if url.isFileURL {
+                    if url.pathExtension.lowercased() == "torrent" {
+                        store.activeTorrentSource = url.path
+                        bringMainWindowToFront()
+                    }
+                    continue
+                }
+                switch url.scheme?.lowercased() {
+                case "magnet":
                     store.activeTorrentSource = url.absoluteString
                     bringMainWindowToFront()
-                } else {
+                case "http", "https", "ftp":
                     await store.addURL(url.absoluteString)
                     bringMainWindowToFront()
+                default:
+                    // Ignore unrelated URL schemes instead of feeding them to the download engine.
+                    continue
                 }
             }
         }
     }
 
-    /// Ensures `⌘Q`, Dock Quit, and OS logout ALWAYS checkpoint SQLite and cleanly remove `ipc.json`.
+    /// Performs asynchronous download checkpointing & `ipc.json` cleanup off the main thread
+    /// so `⌘Q` / Dock Quit never freezes the UI with a beachball.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if hasCompletedAsyncShutdown {
+            return .terminateNow
+        }
+        guard !isTerminating else {
+            return .terminateLater
+        }
+        isTerminating = true
+        Task { @MainActor in
+            await store.shutdown()
+            hasCompletedAsyncShutdown = true
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    /// Idempotent synchronous fallback for abrupt OS logout/termination paths that bypass `applicationShouldTerminate`.
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
         store.shutdownSync()
@@ -203,9 +230,6 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
     }
 
     func performGracefulQuit() {
-        guard !isTerminating else { return }
-        isTerminating = true
-        store.shutdownSync()
         NSApp.terminate(nil)
     }
 

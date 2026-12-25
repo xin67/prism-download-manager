@@ -10,6 +10,11 @@ echo "==> [Gate 1/4] Rust FFI Bridge Unit Tests (prism-ffi)..."
 cd "$REPO_ROOT"
 cargo test -p prism-ffi
 
+if [[ ! -f "$REPO_ROOT/target/release/libprism_ffi.a" ]]; then
+  echo "==> Building target/release/libprism_ffi.a required for Swift linkage..."
+  cargo build --release -p prism-ffi
+fi
+
 echo "==> [Gate 2/4] Swift 6.2 Model & Contract Unit Tests (PrismWireTests)..."
 swift test --package-path "$MACOS_ROOT" \
   --disable-sandbox \
@@ -43,6 +48,10 @@ if grep -rn -E "\.(ultraThinMaterial|regularMaterial|thinMaterial)" "$MACOS_ROOT
 fi
 if cargo tree -p prism-ffi | grep -q "prism-send"; then
   echo "FAIL: prism-send dependency must not exist in prism-ffi dependency graph!" >&2
+  exit 1
+fi
+if ! diff -u "$REPO_ROOT/crates/prism-ffi/include/prism_ffi.h" "$MACOS_ROOT/Sources/CPrismFFI/include/prism_ffi.h"; then
+  echo "FAIL: C FFI headers diverged between crates/prism-ffi and macos/Sources/CPrismFFI!" >&2
   exit 1
 fi
 

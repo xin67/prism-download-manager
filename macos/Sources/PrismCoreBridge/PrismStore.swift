@@ -273,7 +273,7 @@ public final class PrismStore {
         eventTask?.cancel()
         eventTask = nil
         updateSleepAssertion(isActive: false)
-        await client.shutdown()
+        await client.shutdownAsync()
         isReady = false
     }
 
@@ -325,6 +325,7 @@ public final class PrismStore {
     }
 
     private func startEventListener() {
+        guard eventTask == nil else { return }
         let stream = client.events
         eventTask = Task { [weak self] in
             for await event in stream {
@@ -404,10 +405,7 @@ public final class PrismStore {
             if totalDownloadSpeed != newSpeed {
                 totalDownloadSpeed = newSpeed
             }
-            if activeDownloadCount != snapshots.count {
-                activeDownloadCount = snapshots.count
-                updateSleepAssertion(isActive: snapshots.count > 0)
-            }
+            recomputeActiveCount()
 
         case .queuesChanged(let list):
             let sorted = list.sorted { $0.position < $1.position }

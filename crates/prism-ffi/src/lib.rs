@@ -8,8 +8,9 @@ use prism_core::manager::{Core, CoreOptions};
 use serde::Deserialize;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::PathBuf;
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 pub type PrismEventCallback = Option<unsafe extern "C" fn(ctx: *mut c_void, event_json: *const c_char)>;
 pub type PrismRpcCallback = Option<
@@ -37,9 +38,59 @@ struct StartOptions {
     register_integration: Option<bool>,
 }
 
+/// Synchronization gate ensuring no Rust worker thread can ever invoke a Swift callback
+/// after `prism_runtime_shutdown` has begun tearing down and drained in-flight callbacks.
+struct CallbackGate {
+    shutting_down: AtomicBool,
+    in_flight: AtomicUsize,
+}
+
+impl CallbackGate {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            shutting_down: AtomicBool::new(false),
+            in_flight: AtomicUsize::new(0),
+        })
+    }
+
+    #[inline]
+    fn is_shutting_down(&self) -> bool {
+        self.shutting_down.load(Ordering::SeqCst)
+    }
+
+    fn begin_shutdown(&self) {
+        self.shutting_down.store(true, Ordering::SeqCst);
+    }
+
+    fn wait_drained(&self, max_wait: Duration) {
+        let deadline = Instant::now() + max_wait;
+        while self.in_flight.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Executes `f` only when shutdown has not started, tracking active callback count via RAII.
+    #[inline]
+    fn run_guarded(&self, f: impl FnOnce()) {
+        self.in_flight.fetch_add(1, Ordering::SeqCst);
+        struct InFlightGuard<'a>(&'a AtomicUsize);
+        impl Drop for InFlightGuard<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        let _guard = InFlightGuard(&self.in_flight);
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return;
+        }
+        f();
+    }
+}
+
 pub struct PrismRuntime {
     rt: tokio::runtime::Runtime,
     core: Core,
+    gate: Arc<CallbackGate>,
     _log_guard: Option<tracing_appender::non_blocking::WorkerGuard>,
 }
 
@@ -149,7 +200,10 @@ fn write_error(error_out: *mut *mut c_char, msg: impl Into<String>) {
     }
 }
 
-fn emit_event(cb: PrismEventCallback, ctx: SendPtr, event: &CoreEvent) {
+fn emit_event(gate: &CallbackGate, cb: PrismEventCallback, ctx: SendPtr, event: &CoreEvent) {
+    if gate.is_shutting_down() {
+        return;
+    }
     let Some(func) = cb else { return };
     let Ok(json) = serde_json::to_string(event) else {
         return;
@@ -157,8 +211,23 @@ fn emit_event(cb: PrismEventCallback, ctx: SendPtr, event: &CoreEvent) {
     let Ok(cstr) = CString::new(json) else {
         return;
     };
-    unsafe {
+    gate.run_guarded(|| unsafe {
         func(ctx.as_ptr(), cstr.as_ptr());
+    });
+}
+
+fn format_join_error(err: tokio::task::JoinError) -> String {
+    if err.is_panic() {
+        let payload = err.into_panic();
+        if let Some(s) = payload.downcast_ref::<&str>() {
+            format!("internal core panic: {s}")
+        } else if let Some(s) = payload.downcast_ref::<String>() {
+            format!("internal core panic: {s}")
+        } else {
+            "internal core panic".to_string()
+        }
+    } else {
+        format!("internal core task cancelled: {err}")
     }
 }
 
@@ -234,20 +303,28 @@ pub unsafe extern "C" fn prism_runtime_start(
     };
 
     // Event subscriber loop (also drives event-triggered auto-cleanup with zero idle polling)
+    let gate = CallbackGate::new();
     let ctx_ptr = SendPtr::new(event_ctx);
     let core_for_events = core.clone();
+    let gate_for_events = gate.clone();
     let mut rx = core.subscribe();
     rt.spawn(async move {
         loop {
+            if gate_for_events.is_shutting_down() {
+                break;
+            }
             match rx.recv().await {
                 Ok(event) => {
+                    if gate_for_events.is_shutting_down() {
+                        break;
+                    }
                     let trigger_delayed_cleanup = matches!(&event, CoreEvent::Completed(_))
                         && core_for_events.settings().general.remove_finished_at_once;
                     let trigger_immediate_cleanup = matches!(
                         &event,
                         CoreEvent::SettingsChanged(s) if s.general.remove_finished_at_once
                     );
-                    emit_event(event_cb, ctx_ptr, &event);
+                    emit_event(&gate_for_events, event_cb, ctx_ptr, &event);
                     if trigger_delayed_cleanup {
                         let c = core_for_events.clone();
                         tokio::spawn(async move {
@@ -262,9 +339,12 @@ pub unsafe extern "C" fn prism_runtime_start(
                     }
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                    if gate_for_events.is_shutting_down() {
+                        break;
+                    }
                     tracing::warn!("UI event stream lagged by {n} events; resending full snapshot");
                     let resync = CoreEvent::ItemsAdded(core_for_events.bootstrap().items);
-                    emit_event(event_cb, ctx_ptr, &resync);
+                    emit_event(&gate_for_events, event_cb, ctx_ptr, &resync);
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
@@ -297,6 +377,7 @@ pub unsafe extern "C" fn prism_runtime_start(
     Box::into_raw(Box::new(PrismRuntime {
         rt,
         core,
+        gate,
         _log_guard: log_guard,
     }))
 }
@@ -326,6 +407,13 @@ pub unsafe extern "C" fn prism_runtime_invoke(
     }
 
     let runtime = unsafe { &*rt };
+    if runtime.gate.is_shutting_down() {
+        if let Ok(msg) = CString::new("runtime is shutting down") {
+            unsafe { func(ctx_ptr.as_ptr(), request_id, false, msg.as_ptr()) };
+        }
+        return;
+    }
+
     let method_str = unsafe { CStr::from_ptr(method) }
         .to_string_lossy()
         .into_owned();
@@ -348,18 +436,32 @@ pub unsafe extern "C" fn prism_runtime_invoke(
     };
 
     let core = runtime.core.clone();
+    let gate = runtime.gate.clone();
+    let handle = runtime.rt.handle().clone();
     runtime.rt.spawn(async move {
-        match rpc::dispatch(core, &method_str, params_val).await {
-            Ok(val) => {
-                let json = serde_json::to_string(&val).unwrap_or_else(|_| "null".into());
-                let cstr = CString::new(json.replace('\0', "")).unwrap_or_default();
-                unsafe { func(ctx_ptr.as_ptr(), request_id, true, cstr.as_ptr()) };
+        // Isolate `rpc::dispatch` inside an inner task so any panic is captured via `JoinError`
+        // and guaranteed to complete the caller's callback instead of hanging Swift indefinitely.
+        let inner = handle.spawn(async move { rpc::dispatch(core, &method_str, params_val).await });
+        let (ok, payload) = match inner.await {
+            Ok(Ok(val)) => (
+                true,
+                serde_json::to_string(&val).unwrap_or_else(|_| "null".into()),
+            ),
+            Ok(Err(err_msg)) => (false, err_msg),
+            Err(join_err) => {
+                let reason = format_join_error(join_err);
+                tracing::error!("prism-ffi RPC task aborted/panicked: {reason}");
+                (false, reason)
             }
-            Err(err_msg) => {
-                let cstr = CString::new(err_msg.replace('\0', " ")).unwrap_or_default();
-                unsafe { func(ctx_ptr.as_ptr(), request_id, false, cstr.as_ptr()) };
-            }
+        };
+        if gate.is_shutting_down() {
+            return;
         }
+        let clean = payload.replace('\0', if ok { "" } else { " " });
+        let cstr = CString::new(clean).unwrap_or_default();
+        gate.run_guarded(|| unsafe {
+            func(ctx_ptr.as_ptr(), request_id, ok, cstr.as_ptr());
+        });
     });
 }
 
@@ -373,6 +475,8 @@ pub unsafe extern "C" fn prism_runtime_shutdown(rt: *mut PrismRuntime) {
         return;
     }
     let runtime = unsafe { Box::from_raw(rt) };
+    // Immediately block any future callbacks before tearing down Core & Tokio.
+    runtime.gate.begin_shutdown();
     let core = runtime.core.clone();
     let _ = runtime.rt.block_on(async move {
         tokio::time::timeout(Duration::from_secs(4), async {
@@ -385,6 +489,8 @@ pub unsafe extern "C" fn prism_runtime_shutdown(rt: *mut PrismRuntime) {
         .await
     });
     runtime.rt.shutdown_timeout(Duration::from_millis(500));
+    // Ensure any callback that entered `run_guarded` right before `begin_shutdown` has returned.
+    runtime.gate.wait_drained(Duration::from_millis(250));
 }
 
 /// Frees a C string returned by `prism-ffi`.
@@ -511,6 +617,114 @@ mod tests {
             "expected settingsChanged event, got: {recorded:?}"
         );
         drop(recorded);
+
+        unsafe {
+            prism_runtime_shutdown(rt);
+        }
+    }
+
+    #[test]
+    fn callback_gate_blocks_late_callbacks_and_captures_panics() {
+        // 1. CallbackGate must suppress all callbacks once shutdown begins.
+        let gate = CallbackGate::new();
+        let called = Arc::new(AtomicUsize::new(0));
+        {
+            let c = called.clone();
+            gate.run_guarded(|| {
+                c.fetch_add(1, Ordering::SeqCst);
+            });
+        }
+        assert_eq!(called.load(Ordering::SeqCst), 1);
+
+        gate.begin_shutdown();
+        gate.wait_drained(Duration::from_millis(50));
+        {
+            let c = called.clone();
+            gate.run_guarded(|| {
+                c.fetch_add(1, Ordering::SeqCst);
+            });
+        }
+        assert_eq!(called.load(Ordering::SeqCst), 1);
+
+        // 2. Panic inside an inner Tokio task must be converted into a clean error string.
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let err_text = rt.block_on(async {
+            let inner = tokio::spawn(async {
+                panic!("simulated dispatch panic");
+            });
+            match inner.await {
+                Ok(()) => String::new(),
+                Err(e) => format_join_error(e),
+            }
+        });
+        assert!(
+            err_text.contains("simulated dispatch panic"),
+            "expected panic message, got: {err_text}"
+        );
+    }
+
+    #[test]
+    fn unknown_method_and_invalid_json_always_complete_callback() {
+        let dir = tempfile::tempdir().unwrap();
+        let harness = Arc::new(TestHarness::default());
+        let opts = serde_json::json!({
+            "dataDir": dir.path(),
+            "ipc": false,
+            "clipboard": false,
+            "registerIntegration": false,
+        });
+        let opts_c = CString::new(opts.to_string()).unwrap();
+        let mut err_out: *mut c_char = std::ptr::null_mut();
+
+        let rt = unsafe {
+            prism_runtime_start(
+                opts_c.as_ptr(),
+                Some(on_event),
+                Arc::as_ptr(&harness) as *mut c_void,
+                &mut err_out,
+            )
+        };
+        assert!(!rt.is_null());
+
+        let (tx, rx) = mpsc::channel();
+        let waiter = Box::into_raw(Box::new(RpcWaiter { tx }));
+        let method = CString::new("nonexistent_rpc_method").unwrap();
+        unsafe {
+            prism_runtime_invoke(
+                rt,
+                99,
+                method.as_ptr(),
+                std::ptr::null(),
+                Some(on_rpc),
+                waiter as *mut c_void,
+            );
+        }
+        let (id, ok, payload) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(id, 99);
+        assert!(!ok);
+        assert!(payload.contains("unknown") || !payload.is_empty());
+
+        let (tx2, rx2) = mpsc::channel();
+        let waiter2 = Box::into_raw(Box::new(RpcWaiter { tx: tx2 }));
+        let method2 = CString::new("bootstrap").unwrap();
+        let bad_json = CString::new("{not valid json").unwrap();
+        unsafe {
+            prism_runtime_invoke(
+                rt,
+                100,
+                method2.as_ptr(),
+                bad_json.as_ptr(),
+                Some(on_rpc),
+                waiter2 as *mut c_void,
+            );
+        }
+        let (id2, ok2, payload2) = rx2.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(id2, 100);
+        assert!(!ok2);
+        assert!(payload2.contains("invalid params JSON"));
 
         unsafe {
             prism_runtime_shutdown(rt);
