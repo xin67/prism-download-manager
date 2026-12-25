@@ -16,8 +16,8 @@ APP_BUNDLE="$DIST_DIR/${APP_NAME}.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_BIN_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
+ICON_COMPOSER_BUNDLE="$MACOS_ROOT/Resources/AppIcon.icon"
 ICON_WORK_DIR="$MACOS_ROOT/Resources/Icons"
-XCASSETS_DIR="$MACOS_ROOT/Resources/Assets.xcassets/AppIcon.appiconset"
 
 INSTALL_TO_APPLICATIONS=0
 if [[ "${1:-}" == "--install" ]]; then
@@ -30,58 +30,7 @@ echo "==> [1/5] Building Rust static core (libprism_ffi.a) & browser/MCP bridge 
 cd "$REPO_ROOT"
 cargo build --release -p prism-ffi -p prism-native-host
 
-echo "==> [2/5] Generating macOS 26 Light & Dark adaptive icons..."
-mkdir -p "$ICON_WORK_DIR" "$XCASSETS_DIR"
-swift "$MACOS_ROOT/Scripts/generate_icons.swift" "$REPO_ROOT" "$ICON_WORK_DIR"
-
-cp "$ICON_WORK_DIR/AppIcon.iconset/icon_16x16.png"      "$XCASSETS_DIR/AppIcon-Light-16.png"
-cp "$ICON_WORK_DIR/AppIcon.iconset/icon_16x16@2x.png"   "$XCASSETS_DIR/AppIcon-Light-32.png"
-cp "$ICON_WORK_DIR/AppIcon.iconset/icon_32x32@2x.png"   "$XCASSETS_DIR/AppIcon-Light-64.png"
-cp "$ICON_WORK_DIR/AppIcon.iconset/icon_128x128.png"    "$XCASSETS_DIR/AppIcon-Light-128.png"
-cp "$ICON_WORK_DIR/AppIcon.iconset/icon_128x128@2x.png" "$XCASSETS_DIR/AppIcon-Light-256.png"
-cp "$ICON_WORK_DIR/AppIcon.iconset/icon_256x256@2x.png" "$XCASSETS_DIR/AppIcon-Light-512.png"
-cp "$ICON_WORK_DIR/AppIcon.iconset/icon_512x512@2x.png" "$XCASSETS_DIR/AppIcon-Light-1024.png"
-
-cp "$ICON_WORK_DIR/AppIcon-Dark.iconset/icon_16x16.png"      "$XCASSETS_DIR/AppIcon-Dark-16.png"
-cp "$ICON_WORK_DIR/AppIcon-Dark.iconset/icon_16x16@2x.png"   "$XCASSETS_DIR/AppIcon-Dark-32.png"
-cp "$ICON_WORK_DIR/AppIcon-Dark.iconset/icon_32x32@2x.png"   "$XCASSETS_DIR/AppIcon-Dark-64.png"
-cp "$ICON_WORK_DIR/AppIcon-Dark.iconset/icon_128x128.png"    "$XCASSETS_DIR/AppIcon-Dark-128.png"
-cp "$ICON_WORK_DIR/AppIcon-Dark.iconset/icon_128x128@2x.png" "$XCASSETS_DIR/AppIcon-Dark-256.png"
-cp "$ICON_WORK_DIR/AppIcon-Dark.iconset/icon_256x256@2x.png" "$XCASSETS_DIR/AppIcon-Dark-512.png"
-cp "$ICON_WORK_DIR/AppIcon-Dark.iconset/icon_512x512@2x.png" "$XCASSETS_DIR/AppIcon-Dark-1024.png"
-
-cat > "$XCASSETS_DIR/Contents.json" <<'JSON'
-{
-  "images" : [
-    { "filename" : "AppIcon-Light-16.png",   "idiom" : "mac", "scale" : "1x", "size" : "16x16" },
-    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon-Dark-16.png",   "idiom" : "mac", "scale" : "1x", "size" : "16x16" },
-    { "filename" : "AppIcon-Light-32.png",   "idiom" : "mac", "scale" : "2x", "size" : "16x16" },
-    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon-Dark-32.png",   "idiom" : "mac", "scale" : "2x", "size" : "16x16" },
-    { "filename" : "AppIcon-Light-32.png",   "idiom" : "mac", "scale" : "1x", "size" : "32x32" },
-    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon-Dark-32.png",   "idiom" : "mac", "scale" : "1x", "size" : "32x32" },
-    { "filename" : "AppIcon-Light-64.png",   "idiom" : "mac", "scale" : "2x", "size" : "32x32" },
-    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon-Dark-64.png",   "idiom" : "mac", "scale" : "2x", "size" : "32x32" },
-    { "filename" : "AppIcon-Light-128.png",  "idiom" : "mac", "scale" : "1x", "size" : "128x128" },
-    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon-Dark-128.png",  "idiom" : "mac", "scale" : "1x", "size" : "128x128" },
-    { "filename" : "AppIcon-Light-256.png",  "idiom" : "mac", "scale" : "2x", "size" : "128x128" },
-    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon-Dark-256.png",  "idiom" : "mac", "scale" : "2x", "size" : "128x128" },
-    { "filename" : "AppIcon-Light-256.png",  "idiom" : "mac", "scale" : "1x", "size" : "256x256" },
-    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon-Dark-256.png",  "idiom" : "mac", "scale" : "1x", "size" : "256x256" },
-    { "filename" : "AppIcon-Light-512.png",  "idiom" : "mac", "scale" : "2x", "size" : "256x256" },
-    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon-Dark-512.png",  "idiom" : "mac", "scale" : "2x", "size" : "256x256" },
-    { "filename" : "AppIcon-Light-512.png",  "idiom" : "mac", "scale" : "1x", "size" : "512x512" },
-    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon-Dark-512.png",  "idiom" : "mac", "scale" : "1x", "size" : "512x512" },
-    { "filename" : "AppIcon-Light-1024.png", "idiom" : "mac", "scale" : "2x", "size" : "512x512" },
-    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon-Dark-1024.png", "idiom" : "mac", "scale" : "2x", "size" : "512x512" }
-  ],
-  "info" : {
-    "author" : "xcode",
-    "version" : 1
-  }
-}
-JSON
-
-echo "==> [3/5] Compiling Swift 6.2 macOS 26+ Liquid Glass shell (Release -O + dead_strip)..."
+echo "==> [2/5] Compiling Swift 6.2 macOS 26+ Liquid Glass shell (Release -O + dead_strip)..."
 swift build --package-path "$MACOS_ROOT" -c release \
   --disable-sandbox \
   --cache-path /tmp/spm-prism-cache \
@@ -101,7 +50,7 @@ if [[ ! -x "$HOST_BIN" ]]; then
   exit 1
 fi
 
-echo "==> [4/5] Assembling $APP_BUNDLE..."
+echo "==> [3/5] Assembling $APP_BUNDLE..."
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_BIN_DIR" "$RESOURCES_DIR"
 
@@ -110,8 +59,6 @@ cp "$HOST_BIN"  "$MACOS_BIN_DIR/$HOST_EXECUTABLE_NAME"
 strip -x "$MACOS_BIN_DIR/$EXECUTABLE_NAME"
 strip -x "$MACOS_BIN_DIR/$HOST_EXECUTABLE_NAME"
 chmod +x "$MACOS_BIN_DIR/$EXECUTABLE_NAME" "$MACOS_BIN_DIR/$HOST_EXECUTABLE_NAME"
-
-cp "$ICON_WORK_DIR/AppIcon.icns"      "$RESOURCES_DIR/AppIcon.icns"
 
 # Copy built-in notification audio assets
 if [[ -d "$REPO_ROOT/app/public/sounds" ]]; then
@@ -128,27 +75,38 @@ elif [[ -d "/Applications/Prism.app/Contents/Resources/extension" ]]; then
   cp -R "/Applications/Prism.app/Contents/Resources/extension" "$RESOURCES_DIR/extension"
 fi
 
-# Compile Assets.car via actool if available
+echo "==> [4/5] Compiling macOS 26 native Light/Dark Icon Composer bundle (AppIcon.icon -> Assets.car + AppIcon.icns)..."
 HAS_ASSETS_CAR=0
-if xcrun --find actool >/dev/null 2>&1; then
+if [[ -d "$ICON_COMPOSER_BUNDLE" ]] && xcrun --find actool >/dev/null 2>&1; then
   ACTOOL_BIN="$(xcrun --find actool)"
-  echo "==> Compiling Assets.xcassets with $ACTOOL_BIN (deployment target 26.0)..."
-  if "$ACTOOL_BIN" "$MACOS_ROOT/Resources/Assets.xcassets" \
-      --compile "$RESOURCES_DIR" \
-      --platform macosx \
-      --minimum-deployment-target 26.0 \
-      --app-icon AppIcon \
-      --output-partial-info-plist "$DIST_DIR/assetcatalog_info.plist" >/dev/null 2>&1; then
-    rm -f "$DIST_DIR/assetcatalog_info.plist"
-    [[ -f "$RESOURCES_DIR/Assets.car" ]] && HAS_ASSETS_CAR=1
+  echo "    Using $ACTOOL_BIN (deployment target 26.0)"
+  "$ACTOOL_BIN" "$ICON_COMPOSER_BUNDLE" \
+    --compile "$RESOURCES_DIR" \
+    --platform macosx \
+    --minimum-deployment-target 26.0 \
+    --target-device mac \
+    --app-icon AppIcon \
+    --include-all-app-icons \
+    --output-format human-readable-text \
+    --output-partial-info-plist "$DIST_DIR/assetcatalog_info.plist"
+  rm -f "$DIST_DIR/assetcatalog_info.plist"
+  if [[ -f "$RESOURCES_DIR/Assets.car" ]]; then
+    HAS_ASSETS_CAR=1
   fi
+fi
+
+# Fallback if actool is unavailable on a CLT-only machine
+if [[ "$HAS_ASSETS_CAR" -eq 0 ]]; then
+  echo "    WARNING: actool unavailable; falling back to static .icns generation"
+  mkdir -p "$ICON_WORK_DIR"
+  swift "$MACOS_ROOT/Scripts/generate_icons.swift" "$REPO_ROOT" "$ICON_WORK_DIR"
+  cp "$ICON_WORK_DIR/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+  cp "$ICON_WORK_DIR/AppIcon-Dark.icns" "$RESOURCES_DIR/AppIcon-Dark.icns"
 fi
 
 ICON_NAME_PLIST=""
 if [[ "$HAS_ASSETS_CAR" -eq 1 ]]; then
   ICON_NAME_PLIST="<key>CFBundleIconName</key><string>AppIcon</string>"
-else
-  cp "$ICON_WORK_DIR/AppIcon-Dark.icns" "$RESOURCES_DIR/AppIcon-Dark.icns"
 fi
 
 printf "APPL????" > "$CONTENTS_DIR/PkgInfo"
@@ -230,14 +188,15 @@ codesign --force --entitlements "$REPO_ROOT/packaging/macos/entitlements.plist" 
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 
 echo "==> Bundle ready: $APP_BUNDLE"
-du -sh "$APP_BUNDLE" "$MACOS_BIN_DIR/$EXECUTABLE_NAME" "$MACOS_BIN_DIR/$HOST_EXECUTABLE_NAME"
+du -sh "$APP_BUNDLE" "$MACOS_BIN_DIR/$EXECUTABLE_NAME" "$MACOS_BIN_DIR/$HOST_EXECUTABLE_NAME" "$RESOURCES_DIR/Assets.car" 2>/dev/null || true
 
 if [[ "$INSTALL_TO_APPLICATIONS" -eq 1 ]]; then
   echo "==> Installing to /Applications/Prism.app..."
-  osascript -e 'tell application "Prism" to quit' >/dev/null 2>&1 || true
+  osascript -e 'tell application id "dev.prism.manager" to quit' >/dev/null 2>&1 || true
   sleep 1
   rm -rf "/Applications/Prism.app"
   cp -R "$APP_BUNDLE" "/Applications/Prism.app"
+  touch "/Applications/Prism.app"
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/Prism.app" >/dev/null 2>&1 || true
-  echo "==> Installed to /Applications/Prism.app"
+  echo "==> Installed to /Applications/Prism.app (restarting Dock icon cache if needed may apply immediately)"
 fi
