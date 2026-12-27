@@ -67,7 +67,7 @@ public final class PrismStore {
 
     // Core collections
     public private(set) var isReady = false
-    public private(set) var appVersion = "1.4.4"
+    public private(set) var appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0.0"
     public private(set) var dataDir = ""
     public private(set) var items: [DownloadItem] = []
     public private(set) var categories: [DownloadCategory] = []

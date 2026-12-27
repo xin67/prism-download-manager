@@ -8,8 +8,28 @@ APP_NAME="Prism"
 EXECUTABLE_NAME="prism"
 HOST_EXECUTABLE_NAME="prism-native-host"
 BUNDLE_ID="dev.prism.manager"
-VERSION="1.4.4"
-BUILD_NUM="10404"
+
+# Read workspace version directly from root Cargo.toml so upstream merges stay in sync automatically.
+VERSION="$(awk '
+  /^\[workspace\.package\]/ { in_pkg = 1; next }
+  /^\[/ { in_pkg = 0 }
+  in_pkg && /^version[[:space:]]*=[[:space:]]*"/ {
+    sub(/^version[[:space:]]*=[[:space:]]*"/, "")
+    sub(/".*$/, "")
+    print
+    exit
+  }
+' "$REPO_ROOT/Cargo.toml")"
+
+if [[ -z "$VERSION" ]]; then
+  echo "ERROR: Could not read [workspace.package].version from $REPO_ROOT/Cargo.toml" >&2
+  exit 1
+fi
+
+# Derive numeric CFBundleVersion (major*10000 + minor*100 + patch, e.g. 1.4.4 -> 10404)
+IFS='.' read -r VER_MAJOR VER_MINOR VER_PATCH <<< "${VERSION%%-*}"
+BUILD_NUM="$(( 10#${VER_MAJOR:-0} * 10000 + 10#${VER_MINOR:-0} * 100 + 10#${VER_PATCH:-0} ))"
+echo "==> Packaging $APP_NAME $VERSION (build $BUILD_NUM)..."
 
 DIST_DIR="$MACOS_ROOT/dist"
 APP_BUNDLE="$DIST_DIR/${APP_NAME}.app"
@@ -197,6 +217,8 @@ if [[ "$INSTALL_TO_APPLICATIONS" -eq 1 ]]; then
   rm -rf "/Applications/Prism.app"
   cp -R "$APP_BUNDLE" "/Applications/Prism.app"
   touch "/Applications/Prism.app"
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/Prism.app" >/dev/null 2>&1 || true
-  echo "==> Installed to /Applications/Prism.app (restarting Dock icon cache if needed may apply immediately)"
+  LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+  "$LSREG" -u "$APP_BUNDLE" >/dev/null 2>&1 || true
+  "$LSREG" -f "/Applications/Prism.app" >/dev/null 2>&1 || true
+  echo "==> Installed to /Applications/Prism.app ($VERSION / build $BUILD_NUM)"
 fi
