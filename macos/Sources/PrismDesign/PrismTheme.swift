@@ -174,13 +174,14 @@ private struct PrismThemedModifier: ViewModifier {
     func body(content: Content) -> some View {
         let tint = PrismPalette.tintOverride(for: appearance)
         let resolved = PrismPalette.resolvedAccent(for: appearance)
-        let scheme = PrismPalette.colorScheme(for: appearance.theme)
 
+        // macOS Light/Dark/System appearance is driven authoritatively by `NSApp.appearance`
+        // in `PrismAppDelegate.applyGlobalAppAppearance` so AppKit NSScroller, titlebars,
+        // Liquid Glass sidebars, and SwiftUI views never fall out of sync.
         content
             .tint(tint)
             .environment(\.prismAccentColor, resolved)
             .environment(\.prismLightweightMode, appearance.lightweight)
-            .preferredColorScheme(scheme)
     }
 }
 

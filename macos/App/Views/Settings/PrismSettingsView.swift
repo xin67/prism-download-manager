@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import PrismCoreBridge
 import PrismDesign
 import PrismWire
@@ -12,6 +13,7 @@ struct PrismSettingsView: View {
     @State private var stats: Statistics?
     @State private var isRepairingIntegration = false
     @State private var isUpdatingTools = false
+    @State private var listTransferNotice: String?
 
     var body: some View {
         TabView {
@@ -283,6 +285,38 @@ struct PrismSettingsView: View {
                     get: { store.settings.archives.deleteAfter },
                     set: { v in Task { await store.patchSettings(["archives": ["deleteAfter": v]]) } }
                 ))
+            }
+
+            Section("下载列表导入与导出") {
+                HStack(spacing: 10) {
+                    Button("导入列表或 .txt 链接文件…") {
+                        let panel = NSOpenPanel()
+                        panel.title = "导入下载列表或纯文本链接文件"
+                        panel.allowedContentTypes = [.json, .plainText]
+                        panel.allowsMultipleSelection = false
+                        if panel.runModal() == .OK, let url = panel.url {
+                            Task { listTransferNotice = await store.importDownloadList(from: url.path) }
+                        }
+                    }
+
+                    Button("导出下载列表 (.json)…") {
+                        let panel = NSSavePanel()
+                        panel.title = "导出下载列表"
+                        panel.allowedContentTypes = [.json]
+                        panel.nameFieldStringValue = "prism-downloads.json"
+                        if panel.runModal() == .OK, let url = panel.url {
+                            Task { listTransferNotice = await store.exportDownloadList(to: url.path) }
+                        }
+                    }
+                }
+                if let notice = listTransferNotice {
+                    Text(notice)
+                        .font(.caption)
+                        .foregroundStyle(notice.hasPrefix("导入失败") || notice.hasPrefix("导出失败") ? PrismPalette.failed : PrismPalette.completed)
+                }
+                Text("支持 Prism 导出的 JSON 列表，或每行一条链接的纯文本 .txt 文件（自动打开批量勾选面板）。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

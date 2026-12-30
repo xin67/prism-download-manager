@@ -84,7 +84,6 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        .prismScrollEdgeEffect(.soft, for: .vertical)
     }
 
     @ViewBuilder

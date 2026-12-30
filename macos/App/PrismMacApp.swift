@@ -74,8 +74,7 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
             handleLaunchArguments(CommandLine.arguments)
             if startedInBackground || store.settings.general.startMinimized {
                 if let win = mainWindow {
-                    mainWindow = nil
-                    win.close()
+                    win.orderOut(nil)
                 }
                 if store.settings.general.hideDockIcon {
                     NSApp.setActivationPolicy(.accessory)
@@ -122,21 +121,20 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
     }
 
     /// Intercepts the top-left native red close traffic light button:
-    /// genuinely closes the SwiftUI window when `closeToTray` is enabled, tears down `MainSplitView`
-    /// (`isMainSceneMounted = false`), and returns freed malloc magazines back to macOS via
-    /// `malloc_zone_pressure_relief` while Prism continues running in the menu bar.
+    /// hides the `NSWindow` via `orderOut(nil)` when `closeToTray` is enabled so `NavigationSplitView`
+    /// and the sidebar stay mounted (zero reload, preserved scroll offset & width, no macOS 26
+    /// scrollbar compositing glitches on reopen) while returning unused heap arenas to macOS.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === mainWindow, !isTerminating else { return true }
         if store.settings.general.closeToTray && !store.settings.general.hideTrayIcon {
-            mainWindow = nil
-            store.isMainSceneMounted = false
+            sender.orderOut(nil)
             if store.settings.general.hideDockIcon {
                 NSApp.setActivationPolicy(.accessory)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 malloc_zone_pressure_relief(nil, 0)
             }
-            return true
+            return false
         } else {
             performGracefulQuit()
             return false
@@ -147,7 +145,6 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
         guard let win = notification.object as? NSWindow, win === mainWindow else { return }
         mainWindow = nil
         if !isTerminating {
-            store.isMainSceneMounted = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 malloc_zone_pressure_relief(nil, 0)
             }
@@ -215,10 +212,12 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
     }
 
     func bringMainWindowToFront() {
-        store.isMainSceneMounted = true
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        if let win = mainWindow ?? NSApp.windows.first(where: { $0.canBecomeMain && $0.isVisible }) {
+        if let win = mainWindow ?? NSApp.windows.first(where: { $0.canBecomeMain && $0.identifier?.rawValue == "main" }) {
+            if win.isMiniaturized {
+                win.deminiaturize(nil)
+            }
             win.makeKeyAndOrderFront(nil)
         } else if let open = openWindowByID {
             open("main")
@@ -310,29 +309,27 @@ private struct ToolWindowContainer<Content: View>: View {
     }
 }
 
-/// Hosts `MainSplitView` only while the main window is visible so closing to menu bar genuinely
-/// tears down `NavigationSplitView`, `NSToolbar`, `AttributeGraph`, and Liquid Glass backing views.
-private struct MainWindowHost: View {
+/// Unconditional root wrapper for the main `Window` scene so observing `settings.appearance`
+/// stays local to the main window graph without invalidating `App.body`, while keeping
+/// `NavigationSplitView` permanently mounted as the direct root (zero reload on background reopen).
+private struct MainWindowRoot: View {
     let store: PrismStore
     let onAttachWindow: (NSWindow) -> Void
     let onRegisterOpenWindow: (OpenWindowAction) -> Void
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Group {
-            if store.isMainSceneMounted {
-                MainSplitView(store: store)
-                    .background(MainWindowAccessor(onResolve: onAttachWindow))
-            } else {
-                Color.clear
+        MainSplitView(store: store)
+            .background {
+                MainWindowAccessor(onResolve: onAttachWindow)
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
             }
-        }
-        .prismThemed(appearance: store.settings.appearance)
-        .onAppear {
-            store.isMainSceneMounted = true
-            onRegisterOpenWindow(openWindow)
-        }
-        .frame(minWidth: 680, minHeight: 440)
+            .prismThemed(appearance: store.settings.appearance)
+            .onAppear {
+                onRegisterOpenWindow(openWindow)
+            }
+            .frame(minWidth: 680, minHeight: 440)
     }
 }
 
@@ -344,7 +341,7 @@ struct PrismMacApp: App {
     var body: some Scene {
         // 1. Primary macOS 26+ Liquid Glass Split Window (native top-left Red/Yellow/Green traffic lights)
         Window("Prism", id: "main") {
-            MainWindowHost(
+            MainWindowRoot(
                 store: appDelegate.store,
                 onAttachWindow: { window in appDelegate.attachMainWindow(window) },
                 onRegisterOpenWindow: { action in appDelegate.registerOpenWindow(action) }
@@ -358,7 +355,9 @@ struct PrismMacApp: App {
         .commands {
             CommandGroup(after: .appVisibility) {
                 Button("显示 Prism 主窗口") {
-                    openWindow(id: "main")
+                    if appDelegate.openWindowByID == nil {
+                        appDelegate.registerOpenWindow(openWindow)
+                    }
                     appDelegate.bringMainWindowToFront()
                 }
                 .keyboardShortcut("0", modifiers: .command)

@@ -17,6 +17,7 @@ struct VideoPickerSheet: View {
     @State private var mediaKindTab: String = "video" // "video" | "audio"
     @State private var selectedChoiceID: String?
     @State private var selectedEntryURLs: Set<String> = []
+    @State private var lastToggledEntryURL: String?
     @State private var saveDir: String = ""
     @State private var embedSubtitles = true
     @State private var embedThumbnail = true
@@ -290,11 +291,17 @@ struct VideoPickerSheet: View {
                     Text(pl.title ?? "播放列表")
                         .font(.headline)
                     Spacer()
-                    Text("已选 \(selectedEntryURLs.count) / \(pl.entries.count) 集")
+                    Text("已选 \(selectedEntryURLs.count) / \(pl.entries.count) 集 · 按住 Shift 可区间多选")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                     Button("全选") {
                         selectedEntryURLs = Set(pl.entries.map(\.url))
+                        lastToggledEntryURL = nil
+                    }
+                    .controlSize(.mini)
+                    Button("清空") {
+                        selectedEntryURLs.removeAll()
+                        lastToggledEntryURL = nil
                     }
                     .controlSize(.mini)
                 }
@@ -303,8 +310,7 @@ struct VideoPickerSheet: View {
                     Toggle(isOn: Binding(
                         get: { selectedEntryURLs.contains(entry.url) },
                         set: { on in
-                            if on { selectedEntryURLs.insert(entry.url) }
-                            else { selectedEntryURLs.remove(entry.url) }
+                            togglePlaylistEntry(entry.url, checked: on, in: pl.entries)
                         }
                     )) {
                         HStack {
@@ -323,6 +329,31 @@ struct VideoPickerSheet: View {
                 .frame(minHeight: 180, maxHeight: .infinity)
             }
         }
+    }
+
+    private func togglePlaylistEntry(_ url: String, checked: Bool, in entries: [PlaylistEntry]) {
+        let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+        if shiftHeld,
+           let anchor = lastToggledEntryURL,
+           let fromIdx = entries.firstIndex(where: { $0.url == anchor }),
+           let toIdx = entries.firstIndex(where: { $0.url == url })
+        {
+            let range = min(fromIdx, toIdx)...max(fromIdx, toIdx)
+            for idx in range {
+                if checked {
+                    selectedEntryURLs.insert(entries[idx].url)
+                } else {
+                    selectedEntryURLs.remove(entries[idx].url)
+                }
+            }
+        } else {
+            if checked {
+                selectedEntryURLs.insert(url)
+            } else {
+                selectedEntryURLs.remove(url)
+            }
+        }
+        lastToggledEntryURL = url
     }
 
     private func runProbe() async {

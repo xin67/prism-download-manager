@@ -84,8 +84,6 @@ public final class PrismStore {
 
     /// Dedicated MenuBarExtra visibility flag (decoupled from full `settings` struct to prevent AppGraph invalidation storms).
     public var showMenuBarIcon: Bool = true
-    /// Controls whether the main window's heavy `NavigationSplitView` + toolbar graph is mounted (torn down when closed to tray).
-    public var isMainSceneMounted: Bool = true
 
     /// Isolated 4 Hz progress dictionary: mutated ONLY when values actually change.
     public private(set) var liveProgress: [String: ProgressSnapshot] = [:]
@@ -984,5 +982,32 @@ public final class PrismStore {
     public func cancelPostAction() async {
         try? await client.invokeVoid("cancel_post_action")
         postActionCountdown = nil
+    }
+
+    /// Imports either an exported JSON list (`Some(count)`) or a plain-text `.txt` link list
+    /// (`nil`, which opens the batch picker via `CoreEvent.batchOpened` per upstream v1.4.5 #510/#549).
+    @discardableResult
+    public func importDownloadList(from path: String) async -> String {
+        do {
+            let count: Int? = try await client.invoke("import_list", paramsDict: ["path": path])
+            if let count {
+                return "已成功导入 \(count) 个下载任务。"
+            } else {
+                onShowMainWindow?()
+                return "已解析链接文件，请在主窗口的批量下载面板中勾选下载。"
+            }
+        } catch {
+            return "导入失败：\(error.localizedDescription)"
+        }
+    }
+
+    @discardableResult
+    public func exportDownloadList(to path: String) async -> String {
+        do {
+            try await client.invokeVoid("export_list", paramsDict: ["path": path])
+            return "已导出下载列表至：\(path)"
+        } catch {
+            return "导出失败：\(error.localizedDescription)"
+        }
     }
 }

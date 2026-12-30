@@ -17,13 +17,11 @@ struct PrismMenuBarView: View {
         Divider()
 
         Button("显示 Prism 主窗口") {
-            openWindow(id: "main")
             store.onShowMainWindow?()
         }
         .keyboardShortcut("0", modifiers: .command)
 
         Button("新建下载任务…") {
-            openWindow(id: "main")
             store.onShowMainWindow?()
             store.showNewURLSheet = true
         }
