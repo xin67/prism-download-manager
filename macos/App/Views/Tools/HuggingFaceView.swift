@@ -60,7 +60,7 @@ struct HuggingFaceView: View {
                     VStack(spacing: 10) {
                         ProgressView()
                         Text("正在查询 Hugging Face Hub 仓库文件树与 SHA-256 校验摘要…")
-                            .font(.caption)
+                            .font(.callout)
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -72,7 +72,7 @@ struct HuggingFaceView: View {
                         Text("查询失败")
                             .font(.headline)
                         Text(err)
-                            .font(.caption)
+                            .font(.callout)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                             .textSelection(.enabled)
@@ -88,29 +88,30 @@ struct HuggingFaceView: View {
                         } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: hit.gguf ? "memorychip" : "cube.box")
+                                    .font(.title3)
                                     .foregroundStyle(accentColor)
-                                VStack(alignment: .leading, spacing: 2) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 6) {
                                         Text(hit.id)
                                             .font(.body.weight(.medium))
                                             .lineLimit(1)
                                         if hit.gguf {
                                             Text("GGUF")
-                                                .font(.caption2.weight(.bold))
+                                                .font(.caption.weight(.bold))
                                                 .foregroundStyle(accentColor)
-                                                .padding(.horizontal, 5)
-                                                .padding(.vertical, 1)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
                                                 .background(accentColor.opacity(0.14), in: Capsule())
                                         }
                                         if hit.gated {
                                             Image(systemName: "lock.fill")
-                                                .font(.caption2)
+                                                .font(.caption)
                                                 .foregroundStyle(PrismPalette.paused)
                                         }
                                     }
                                     if let tag = hit.pipelineTag {
                                         Text(tag)
-                                            .font(.caption)
+                                            .font(.subheadline)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
                                     }
@@ -118,10 +119,11 @@ struct HuggingFaceView: View {
                                 Spacer(minLength: 8)
                                 if let dl = hit.downloads {
                                     Label("\(dl)", systemImage: "arrow.down.circle")
-                                        .font(.caption.monospacedDigit())
+                                        .font(.subheadline.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                 }
                             }
+                            .padding(.vertical, 3)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -162,8 +164,7 @@ struct HuggingFaceView: View {
     private var mirrorToggle: some View {
         Toggle("使用 hf-mirror.com 镜像", isOn: $useMirror)
             .toggleStyle(.switch)
-            .controlSize(.small)
-            .font(.caption)
+            .font(.callout)
             .onChange(of: useMirror) { _, mirrorOn in
                 let ep = mirrorOn ? "https://hf-mirror.com" : ""
                 Task {
@@ -189,9 +190,9 @@ struct HuggingFaceView: View {
 
             if !repo.suggestion.variants.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         Text("智能量化规格：")
-                            .font(.caption)
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
                         ForEach(repo.suggestion.variants) { v in
                             Button("\(v.label) (\(PrismFormat.bytes(v.size)))") {
@@ -199,7 +200,6 @@ struct HuggingFaceView: View {
                                 selectedFilePaths = Set(v.files + repo.suggestion.extras)
                             }
                             .prismGlassButton(prominent: selectedVariantLabel == v.label)
-                            .controlSize(.small)
                         }
                     }
                 }
@@ -215,25 +215,27 @@ struct HuggingFaceView: View {
                 )) {
                     HStack(spacing: 8) {
                         Text(file.path)
-                            .font(.caption.monospaced())
+                            .font(.callout.monospaced())
                             .lineLimit(1)
                         if onDiskFiles.contains(file.path) {
                             Text("本地已存在")
-                                .font(.caption2)
+                                .font(.caption.weight(.medium))
                                 .foregroundStyle(PrismPalette.completed)
-                                .padding(.horizontal, 5)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
                                 .background(PrismPalette.completed.opacity(0.12), in: Capsule())
                         }
                         Spacer(minLength: 4)
                         if file.sha256 != nil {
                             Text("SHA256")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                         Text(PrismFormat.bytes(file.size))
-                            .font(.caption.monospacedDigit())
+                            .font(.subheadline.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
+                    .padding(.vertical, 2)
                 }
                 .toggleStyle(.checkbox)
             }
@@ -267,15 +269,14 @@ struct HuggingFaceView: View {
                 } label: {
                     Label("返回", systemImage: "chevron.left")
                 }
-                .controlSize(.small)
             }
             Text(repo.id)
                 .font(.headline)
                 .lineLimit(1)
             if let tag = repo.pipelineTag {
                 Text(tag)
-                    .font(.caption)
-                    .padding(.horizontal, 7)
+                    .font(.subheadline)
+                    .padding(.horizontal, 8)
                     .padding(.vertical, 2)
                     .background(.primary.opacity(0.06), in: Capsule())
                     .lineLimit(1)
@@ -308,7 +309,6 @@ struct HuggingFaceView: View {
     private func repoActionButtons(_ repo: HfRepo) -> some View {
         HStack(spacing: 8) {
             Button("全选") { selectedFilePaths = Set(repo.files.map(\.path)) }
-                .controlSize(.small)
 
             Button("加入队列下载") {
                 enqueueModel(repo)

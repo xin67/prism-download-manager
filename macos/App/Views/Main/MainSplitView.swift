@@ -6,18 +6,30 @@ import PrismWire
 
 struct MainSplitView: View {
     @Bindable var store: PrismStore
+    var onAttachWindow: ((NSWindow) -> Void)? = nil
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var isSearchPresented = false
     @State private var videoURLInput = ""
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             SidebarView(store: store)
-                .navigationSplitViewColumnWidth(min: 180, ideal: 215, max: 270)
+                .navigationSplitViewColumnWidth(min: 185, ideal: 215, max: 270)
         } detail: {
             DownloadListView(store: store)
+                .background {
+                    if let onAttachWindow {
+                        MainWindowAccessor(onResolve: onAttachWindow)
+                            .frame(width: 0, height: 0)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .navigationTitle(currentNavigationTitle)
                 .navigationSubtitle(currentNavigationSubtitle)
-                .searchable(text: $store.searchText, placement: .toolbar, prompt: "搜索文件名、网址或视频标题")
+                .searchable(text: $store.searchText, isPresented: $isSearchPresented, placement: .toolbar, prompt: "搜索任务")
+                .onChange(of: store.searchFocusRequestID) { _, _ in
+                    isSearchPresented = true
+                }
                 .toolbar {
                     MainToolbarContent(store: store)
                 }

@@ -46,7 +46,7 @@ struct NewDownloadSheet: View {
             case .single:
                 VStack(alignment: .leading, spacing: 10) {
                     Text("下载链接 (支持 HTTP / HTTPS / FTP / magnet:)")
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                     TextField("https://example.com/archive.zip 或 magnet:?xt=urn:btih:...", text: $urlInput)
                         .textFieldStyle(.roundedBorder)
@@ -65,29 +65,29 @@ struct NewDownloadSheet: View {
                         }
                         .padding(.top, 6)
                     }
-                    .font(.caption)
+                    .font(.subheadline)
                 }
 
             case .video:
                 VStack(alignment: .leading, spacing: 8) {
                     Text("视频页面链接 (YouTube / Bilibili / Vimeo / HLS / DASH 等)")
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                     TextField("https://...", text: $urlInput)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { submit() }
                     Text("将通过内置 yt-dlp 嗅探分辨率、HDR 编码、多语言音轨、字幕与分集播放列表。")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
 
             case .batchText:
                 VStack(alignment: .leading, spacing: 8) {
                     Text("粘贴包含多个下载链接的文本（每行或空格分隔均可自动提取）")
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                     TextEditor(text: $multiText)
-                        .font(.caption.monospaced())
+                        .font(.callout.monospaced())
                         .frame(height: 150)
                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.12)))
                 }
@@ -95,7 +95,7 @@ struct NewDownloadSheet: View {
             case .pattern:
                 VStack(alignment: .leading, spacing: 8) {
                     Text("通配符批量展开规则（如 [001-100] 或 [a-z]）")
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                     TextField("https://example.com/file_[001-020].zip", text: $patternInput)
                         .textFieldStyle(.roundedBorder)
@@ -240,7 +240,7 @@ struct CaptureConfirmSheet: View {
                         if capture.probing {
                             ProgressView().controlSize(.small)
                             Text("正在探测文件信息…")
-                                .font(.caption)
+                                .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         } else if let size = capture.size {
                             Text(PrismFormat.bytes(size))
@@ -249,15 +249,15 @@ struct CaptureConfirmSheet: View {
                         }
                         if let resumable = capture.resumable {
                             Text(resumable ? "支持多线程续传" : "单连接")
-                                .font(.caption2)
+                                .font(.caption.weight(.medium))
                                 .foregroundStyle(resumable ? PrismPalette.completed : PrismPalette.paused)
-                                .padding(.horizontal, 6)
+                                .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
                                 .background(.primary.opacity(0.06), in: Capsule())
                         }
                     }
                     Text(capture.finalUrl ?? capture.url)
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -266,13 +266,13 @@ struct CaptureConfirmSheet: View {
 
             if let already = capture.already {
                 Label("列表中已存在同地址下载记录（\(already)）", systemImage: "info.circle.fill")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(PrismPalette.paused)
             }
 
             if let probeErr = capture.probeError {
                 Label("探测警告：\(probeErr)", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(PrismPalette.failed)
             }
 
@@ -316,7 +316,7 @@ struct CaptureConfirmSheet: View {
 
                 if let free = freeBytes {
                     Text("目标磁盘可用空间：\(PrismFormat.bytes(free))")
-                        .font(.caption.monospacedDigit())
+                        .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
 
@@ -401,11 +401,11 @@ struct CaptureConfirmSheet: View {
                     Image(systemName: zf.encrypted ? "lock.doc" : "doc")
                         .foregroundStyle(.secondary)
                     Text(zf.path)
-                        .font(.caption)
+                        .font(.callout)
                         .lineLimit(1)
                     Spacer()
                     Text(PrismFormat.bytes(zf.size))
-                        .font(.caption2.monospacedDigit())
+                        .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                     if zf.extractable {
                         Button("单独提取") {
@@ -419,7 +419,7 @@ struct CaptureConfirmSheet: View {
                                 }
                             }
                         }
-                        .controlSize(.mini)
+                        .controlSize(.small)
                     }
                 }
             }

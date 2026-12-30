@@ -112,6 +112,7 @@ public final class PrismStore {
     }
     public var showInspector: Bool = false
     public var showDropzone: Bool = false
+    public var searchFocusRequestID: Int = 0
 
     // Modal sheets / capture flows
     public var showNewURLSheet: Bool = false

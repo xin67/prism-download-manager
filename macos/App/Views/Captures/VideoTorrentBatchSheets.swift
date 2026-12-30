@@ -226,36 +226,8 @@ struct VideoPickerSheet: View {
                 }
 
                 List(currentChoices, selection: $selectedChoiceID) { choice in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(choice.label)
-                                    .font(.body.weight(.medium))
-                                if choice.hdr {
-                                    Text("HDR")
-                                        .font(.caption2.weight(.bold))
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(Color.orange.opacity(0.2), in: Capsule())
-                                }
-                                if choice.accelerable {
-                                    Text("多段加速")
-                                        .font(.caption2)
-                                        .foregroundStyle(accentColor)
-                                }
-                            }
-                            Text(choice.subLabel)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if let est = choice.estSize {
-                            Text("~\(PrismFormat.bytes(est))")
-                                .font(.callout.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .tag(choice.id)
+                    VideoChoiceRow(choice: choice, accentColor: accentColor)
+                        .tag(choice.id)
                 }
                 .frame(minHeight: 160, maxHeight: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -268,12 +240,12 @@ struct VideoPickerSheet: View {
                         Toggle("片段截取", isOn: $enableClipSection)
                     }
                 }
-                .font(.caption)
+                .font(.callout)
 
                 if enableClipSection {
                     HStack {
                         Text("截取区间 (秒)：")
-                            .font(.caption)
+                            .font(.callout)
                         TextField("起始", value: $clipStartSecs, format: .number)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 80)
@@ -292,18 +264,16 @@ struct VideoPickerSheet: View {
                         .font(.headline)
                     Spacer()
                     Text("已选 \(selectedEntryURLs.count) / \(pl.entries.count) 集 · 按住 Shift 可区间多选")
-                        .font(.caption.monospacedDigit())
+                        .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                     Button("全选") {
                         selectedEntryURLs = Set(pl.entries.map(\.url))
                         lastToggledEntryURL = nil
                     }
-                    .controlSize(.mini)
                     Button("清空") {
                         selectedEntryURLs.removeAll()
                         lastToggledEntryURL = nil
                     }
-                    .controlSize(.mini)
                 }
 
                 List(pl.entries) { entry in
@@ -315,11 +285,12 @@ struct VideoPickerSheet: View {
                     )) {
                         HStack {
                             Text(entry.title ?? entry.url)
+                                .font(.callout)
                                 .lineLimit(1)
                             Spacer()
                             if let d = entry.duration {
                                 Text(PrismFormat.clock(d))
-                                    .font(.caption.monospacedDigit())
+                                    .font(.subheadline.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -477,20 +448,18 @@ struct TorrentPickerSheet: View {
             } else if let m = meta {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 3) {
                             Text(m.name).font(.headline)
                             Text("InfoHash: \(m.infoHash)")
-                                .font(.caption2.monospaced())
+                                .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button("全选") { selectedIndices = Set(m.files.map(\.index)) }
-                            .controlSize(.mini)
                         Button("反选") {
                             let all = Set(m.files.map(\.index))
                             selectedIndices = all.subtracting(selectedIndices)
                         }
-                        .controlSize(.mini)
                     }
 
                     List(m.files) { f in
@@ -503,11 +472,11 @@ struct TorrentPickerSheet: View {
                         )) {
                             HStack {
                                 Text(f.path)
-                                    .font(.caption)
+                                    .font(.callout)
                                     .lineLimit(1)
                                 Spacer()
                                 Text(PrismFormat.bytes(f.size))
-                                    .font(.caption.monospacedDigit())
+                                    .font(.subheadline.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -602,7 +571,7 @@ struct BatchDownloadSheet: View {
                     .font(.title3.weight(.semibold))
                 Spacer()
                 Text("已选 \(selectedURLs.count) / \(batch.entries.count) 项")
-                    .font(.caption.monospacedDigit())
+                    .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
 
@@ -627,12 +596,12 @@ struct BatchDownloadSheet: View {
                 )) {
                     HStack {
                         Text(entry.fileName.isEmpty ? entry.url : entry.fileName)
-                            .font(.caption.weight(.medium))
+                            .font(.callout.weight(.medium))
                             .lineLimit(1)
                         Spacer()
                         if let s = entry.size {
                             Text(PrismFormat.bytes(s))
-                                .font(.caption2.monospacedDigit())
+                                .font(.subheadline.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -695,5 +664,47 @@ struct BatchDownloadSheet: View {
         Task {
             await store.confirmBatch(decision)
         }
+    }
+}
+
+private struct VideoChoiceRow: View {
+    let choice: VideoChoice
+    let accentColor: Color
+    @Environment(\.backgroundProminence) private var backgroundProminence
+
+    var body: some View {
+        let isProminent = backgroundProminence == .increased
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(choice.label)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(isProminent ? Color.white : Color.primary)
+                    if choice.hdr {
+                        Text("HDR")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(isProminent ? Color.white : Color.orange)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(isProminent ? Color.white.opacity(0.22) : Color.orange.opacity(0.18), in: Capsule())
+                    }
+                    if choice.accelerable {
+                        Text("多段加速")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(isProminent ? Color.white : accentColor)
+                    }
+                }
+                Text(choice.subLabel)
+                    .font(.subheadline)
+                    .foregroundStyle(isProminent ? Color.white.opacity(0.85) : .secondary)
+            }
+            Spacer()
+            if let est = choice.estSize {
+                Text("~\(PrismFormat.bytes(est))")
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(isProminent ? Color.white.opacity(0.9) : .secondary)
+            }
+        }
+        .padding(.vertical, 2)
     }
 }

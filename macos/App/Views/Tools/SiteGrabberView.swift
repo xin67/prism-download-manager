@@ -41,17 +41,12 @@ struct SiteGrabberView: View {
                 Section("爬虫项目") {
                     ForEach(store.grabberProjects) { proj in
                         let running = store.grabberVisitStatus[proj.id]?.running == true
-                        HStack(spacing: 8) {
-                            Image(systemName: running ? "antenna.radiowaves.left.and.right" : "globe.americas")
-                                .foregroundStyle(running ? accentColor : .secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(proj.name).lineLimit(1)
-                                Text(proj.config.startUrl)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
+                        GrabberProjectSidebarRow(
+                            name: proj.name,
+                            url: proj.config.startUrl,
+                            running: running,
+                            accentColor: accentColor
+                        )
                         .tag(proj.id)
                         .contextMenu {
                             Button("删除此项目", role: .destructive) {
@@ -62,6 +57,7 @@ struct SiteGrabberView: View {
                 }
             }
             .listStyle(.sidebar)
+            .scrollIndicators(.hidden, axes: .vertical)
             .navigationSplitViewColumnWidth(min: 170, ideal: 205, max: 260)
             .toolbar {
                 ToolbarItem {
@@ -165,19 +161,19 @@ struct SiteGrabberView: View {
                                 }
                             )) {
                                 HStack(spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 2) {
+                                    VStack(alignment: .leading, spacing: 3) {
                                         Text(file.fileName.isEmpty ? file.url : file.fileName)
-                                            .font(.callout.weight(.medium))
+                                            .font(.body.weight(.medium))
                                             .lineLimit(1)
                                         Text(file.url)
-                                            .font(.caption2)
+                                            .font(.subheadline)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
                                     }
                                     Spacer(minLength: 4)
                                     if let s = file.size {
                                         Text(PrismFormat.bytes(s))
-                                            .font(.caption.monospacedDigit())
+                                            .font(.subheadline.monospacedDigit())
                                             .foregroundStyle(.secondary)
                                     }
                                 }
@@ -253,7 +249,7 @@ struct SiteGrabberView: View {
 
     private var embeddedToggle: some View {
         Toggle("含音视频/图片标签", isOn: $includeEmbedded)
-            .font(.caption)
+            .font(.callout)
             .fixedSize()
     }
 
@@ -264,30 +260,28 @@ struct SiteGrabberView: View {
                     ProgressView().controlSize(.small)
                 }
                 Text("已扫 \(st.pages) 页 · 待扫 \(st.queued) 页 · 发现 \(currentFiles.count) 个文件")
-                    .font(.caption.monospacedDigit())
+                    .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             } else {
                 Text("发现 \(currentFiles.count) 个可下载资源")
-                    .font(.caption.monospacedDigit())
+                    .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
     }
 
     private var filterControls: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             TextField("搜索结果…", text: $filterQuery)
                 .textFieldStyle(.roundedBorder)
-                .frame(minWidth: 120, maxWidth: 180)
+                .frame(minWidth: 120, maxWidth: 190)
             Button("全选") {
                 selectedFileURLs = Set(currentFiles.map(\.url))
             }
-            .controlSize(.small)
             Button("清空") {
                 selectedFileURLs.removeAll()
             }
-            .controlSize(.small)
         }
     }
 
@@ -308,7 +302,7 @@ struct SiteGrabberView: View {
 
     private var keepStructureToggle: some View {
         Toggle("保留子目录结构", isOn: $keepStructure)
-            .font(.caption)
+            .font(.callout)
             .fixedSize()
     }
 
@@ -392,6 +386,32 @@ struct SiteGrabberView: View {
                 store.alertMessage = "已将 \(count) 个站点文件加入下载队列。"
             } catch {
                 store.alertMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct GrabberProjectSidebarRow: View {
+    let name: String
+    let url: String
+    let running: Bool
+    let accentColor: Color
+    @Environment(\.backgroundProminence) private var backgroundProminence
+
+    var body: some View {
+        let isProminent = backgroundProminence == .increased
+        HStack(spacing: 8) {
+            Image(systemName: running ? "antenna.radiowaves.left.and.right" : "globe.americas")
+                .foregroundStyle(isProminent ? Color.white : (running ? accentColor : .secondary))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(.body)
+                    .foregroundStyle(isProminent ? Color.white : Color.primary)
+                    .lineLimit(1)
+                Text(url)
+                    .font(.caption)
+                    .foregroundStyle(isProminent ? Color.white.opacity(0.84) : .secondary)
+                    .lineLimit(1)
             }
         }
     }

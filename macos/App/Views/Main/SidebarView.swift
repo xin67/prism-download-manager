@@ -84,6 +84,7 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollIndicators(.hidden, axes: .vertical)
     }
 
     @ViewBuilder

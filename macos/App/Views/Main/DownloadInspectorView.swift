@@ -60,7 +60,7 @@ struct DownloadInspectorView: View {
                         .font(.headline)
                         .textSelection(.enabled)
                     Text(item.saveDir)
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
@@ -70,10 +70,10 @@ struct DownloadInspectorView: View {
                 PrismStatusPill(status: snap?.status ?? item.status, detail: snap?.detail)
                 if let resumable = item.resumable {
                     Text(resumable ? "支持断点续传 (206)" : "单流不可续传")
-                        .font(.caption2)
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(resumable ? PrismPalette.completed : PrismPalette.paused)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
                         .background(.primary.opacity(0.06), in: Capsule())
                 }
             }
@@ -89,11 +89,11 @@ struct DownloadInspectorView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(item.kind == .torrent ? "区块完成度映射" : "动态多线程分段映射")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
                 Spacer()
                 if !segments.isEmpty {
                     Text("\(segments.count) 个分段块")
-                        .font(.caption.monospacedDigit())
+                        .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
@@ -110,12 +110,12 @@ struct DownloadInspectorView: View {
 
             HStack {
                 Text("实时传输速率曲线")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
                 Spacer()
                 let peak = history.max() ?? 0
                 if peak > 0 {
                     Text("峰值 \(PrismFormat.speed(peak))")
-                        .font(.caption.monospacedDigit())
+                        .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
@@ -131,11 +131,11 @@ struct DownloadInspectorView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("种子内部文件与节点")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
                 Spacer()
                 if let peers = details?.torrent?.peers {
                     Text("\(peers.count) 个活跃节点")
-                        .font(.caption.monospacedDigit())
+                        .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
@@ -158,11 +158,11 @@ struct DownloadInspectorView: View {
                     )) {
                         HStack {
                             Text(file.path)
-                                .font(.caption)
+                                .font(.callout)
                                 .lineLimit(1)
                             Spacer()
                             Text(PrismFormat.bytes(file.size))
-                                .font(.caption2.monospacedDigit())
+                                .font(.subheadline.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -174,14 +174,14 @@ struct DownloadInspectorView: View {
 
     @ViewBuilder
     private func propertiesSection(item: DownloadItem) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             Text("任务连接与校验参数")
-                .font(.subheadline.weight(.semibold))
+                .font(.headline)
 
             if item.kind == .http || item.kind == .ftp {
                 HStack {
                     Text("并发连接数：\(Int(editedConnections))")
-                        .font(.caption.monospacedDigit())
+                        .font(.callout.monospacedDigit())
                     Slider(value: $editedConnections, in: 1...32, step: 1) { editing in
                         if !editing {
                             Task {
@@ -195,32 +195,31 @@ struct DownloadInspectorView: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("单任务限速 (KB/s，0 为不限)")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                 HStack {
                     TextField("0", text: $editedLimitKB)
                         .textFieldStyle(.roundedBorder)
-                        .font(.caption.monospacedDigit())
+                        .font(.callout.monospacedDigit())
                     Button("应用") {
                         let kb = UInt64(editedLimitKB.trimmingCharacters(in: .whitespaces)) ?? 0
                         Task {
                             await store.updateItem(id: item.id, patch: ItemPatch(speedLimit: kb * 1024))
                         }
                     }
-                    .controlSize(.small)
                 }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("下载源地址 (刷新过期直链)")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                 HStack {
                     TextField("https://...", text: $editedURL)
                         .textFieldStyle(.roundedBorder)
-                        .font(.caption)
+                        .font(.callout)
                     Button("更新") {
                         let trimmed = editedURL.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty, trimmed != item.url else { return }
@@ -228,18 +227,17 @@ struct DownloadInspectorView: View {
                             await store.updateItem(id: item.id, patch: ItemPatch(url: trimmed))
                         }
                     }
-                    .controlSize(.small)
                 }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("哈希校验 (如 sha256:hex 或 md5:hex)")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                 HStack {
                     TextField("sha256:...", text: $editedChecksum)
                         .textFieldStyle(.roundedBorder)
-                        .font(.caption.monospaced())
+                        .font(.callout.monospaced())
                     Button("保存") {
                         let val = editedChecksum.trimmingCharacters(in: .whitespacesAndNewlines)
                         Task {
@@ -249,7 +247,6 @@ struct DownloadInspectorView: View {
                             )
                         }
                     }
-                    .controlSize(.small)
                 }
             }
         }

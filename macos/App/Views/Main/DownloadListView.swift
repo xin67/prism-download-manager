@@ -30,6 +30,13 @@ struct DownloadListView: View {
                             onReveal: { store.revealItemInFinder(item) }
                         )
                         .tag(item.id)
+                        .onDrag {
+                            let effectiveStatus = store.liveProgress[item.id]?.status ?? item.status
+                            if effectiveStatus.isFinished && FileManager.default.fileExists(atPath: item.fullPath.path) {
+                                return NSItemProvider(object: item.fullPath as NSURL)
+                            }
+                            return NSItemProvider(object: (item.finalUrl ?? item.url) as NSString)
+                        }
                         .contextMenu {
                             rowContextMenu(for: item)
                         }
@@ -358,6 +365,7 @@ struct DownloadRowView: View {
     let onOpen: () -> Void
     let onReveal: () -> Void
     @Environment(\.prismAccentColor) private var accentColor
+    @Environment(\.backgroundProminence) private var backgroundProminence
 
     private var effectiveStatus: DownloadStatus {
         progress?.status ?? item.status
@@ -379,36 +387,37 @@ struct DownloadRowView: View {
     }
 
     var body: some View {
+        let isProminent = backgroundProminence == .increased
         let color = PrismPalette.statusColor(effectiveStatus, accent: accentColor)
+        let secondaryForeground: Color = isProminent ? Color.white.opacity(0.86) : .secondary
+
         HStack(spacing: 12) {
-            // File type emblem
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(color.opacity(0.12))
-                    .frame(width: compact ? 32 : 38, height: compact ? 32 : 38)
-                Image(systemName: PrismPalette.categoryIcon(categoryId: item.category, kind: item.kind, fileName: item.fileName))
-                    .font(compact ? .callout : .title3)
-                    .foregroundStyle(color)
-            }
+            // File type emblem (isolated child view so macOS List backgroundProminence always propagates cleanly)
+            DownloadFileEmblem(
+                symbolName: PrismPalette.categoryIcon(categoryId: item.category, kind: item.kind, fileName: item.fileName),
+                color: color,
+                compact: compact
+            )
 
             // Center title, progress bar, and metrics
             VStack(alignment: .leading, spacing: compact ? 4 : 6) {
                 HStack(spacing: 6) {
                     if item.pinned {
                         Image(systemName: "pin.fill")
-                            .font(.caption2)
-                            .foregroundStyle(accentColor)
+                            .font(.caption)
+                            .foregroundStyle(isProminent ? Color.white : accentColor)
                     }
                     Text(item.displayTitle)
-                        .font(.body.weight(.medium))
+                        .font(.system(size: compact ? 13 : 14, weight: .medium))
+                        .foregroundStyle(isProminent ? Color.white : Color.primary)
                         .lineLimit(1)
                     if let quality = item.media?.quality, !quality.isEmpty {
                         Text(quality)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(.primary.opacity(0.06), in: Capsule())
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(isProminent ? Color.white : .secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(isProminent ? Color.white.opacity(0.22) : Color.primary.opacity(0.07), in: Capsule())
                     }
                     Spacer(minLength: 8)
                     PrismStatusPill(status: effectiveStatus, detail: progress?.detail)
@@ -416,7 +425,7 @@ struct DownloadRowView: View {
 
                 if !effectiveStatus.isFinished {
                     ProgressView(value: fraction)
-                        .tint(color)
+                        .tint(isProminent ? Color.white : color)
                         .controlSize(.small)
                 }
 
@@ -425,73 +434,92 @@ struct DownloadRowView: View {
                         Text(effectiveStatus.isFinished
                              ? PrismFormat.bytes(total)
                              : "\(PrismFormat.bytes(downloadedBytes)) / \(PrismFormat.bytes(total)) (\(Int((fraction * 100).rounded()))%)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(secondaryForeground)
                     } else {
                         Text(PrismFormat.bytes(downloadedBytes))
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(secondaryForeground)
                     }
 
                     if let speed = progress?.speed, speed > 0 {
                         Text(PrismFormat.speed(speed))
-                            .font(.caption.monospacedDigit().weight(.semibold))
-                            .foregroundStyle(accentColor)
+                            .font(.subheadline.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(isProminent ? Color.white : accentColor)
                     }
 
                     if let eta = progress?.etaSecs, eta > 0 {
                         Text("剩余 \(PrismFormat.eta(eta))")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(secondaryForeground)
                     }
 
                     if let conns = progress?.connections, conns > 1 {
                         Text("\(conns) 线程")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(secondaryForeground)
                     }
 
                     if let err = item.error, effectiveStatus == .failed {
                         Text(err)
-                            .font(.caption)
-                            .foregroundStyle(PrismPalette.failed)
+                            .font(.subheadline)
+                            .foregroundStyle(isProminent ? Color.white : PrismPalette.failed)
                             .lineLimit(1)
                     }
 
                     Spacer(minLength: 4)
 
                     Text(PrismFormat.relativeTimestamp(item.finishedAt ?? item.addedAt))
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .font(.subheadline)
+                        .foregroundStyle(secondaryForeground)
                 }
             }
 
-            // Quick inline action buttons
+            // Quick inline action buttons (clear hit targets & inverted white contrast on selection)
             HStack(spacing: 4) {
                 Button(action: onToggleRun) {
                     Image(systemName: effectiveStatus.isFinished
                           ? "arrow.up.forward.app"
                           : ((effectiveStatus.isActive || effectiveStatus == .queued) ? "pause.fill" : "play.fill"))
-                        .frame(width: 26, height: 26)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(isProminent ? Color.white : Color.primary)
+                        .frame(width: 30, height: 30)
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.borderless)
                 .help(effectiveStatus.isFinished ? "打开文件" : (effectiveStatus.isActive ? "暂停" : "开始"))
 
                 Button(action: onReveal) {
                     Image(systemName: "folder")
-                        .frame(width: 26, height: 26)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(isProminent ? Color.white : Color.primary)
+                        .frame(width: 30, height: 30)
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.borderless)
                 .help("在 Finder 中显示")
             }
         }
-        .padding(.vertical, compact ? 3 : 6)
+        .padding(.vertical, compact ? 4 : 7)
         .contentShape(Rectangle())
-        .onDrag {
-            if effectiveStatus.isFinished && FileManager.default.fileExists(atPath: item.fullPath.path) {
-                return NSItemProvider(object: item.fullPath as NSURL)
-            }
-            return NSItemProvider(object: (item.finalUrl ?? item.url) as NSString)
+    }
+}
+
+private struct DownloadFileEmblem: View {
+    let symbolName: String
+    let color: Color
+    let compact: Bool
+    @Environment(\.backgroundProminence) private var backgroundProminence
+
+    var body: some View {
+        let isProminent = backgroundProminence == .increased
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isProminent ? Color.white.opacity(0.22) : color.opacity(0.13))
+                .frame(width: compact ? 34 : 40, height: compact ? 34 : 40)
+            Image(systemName: symbolName)
+                .font(compact ? .body.weight(.medium) : .title3.weight(.medium))
+                .foregroundStyle(isProminent ? Color.white : color)
         }
     }
 }

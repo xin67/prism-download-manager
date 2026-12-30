@@ -5,11 +5,60 @@ import PrismCoreBridge
 import PrismDesign
 import PrismWire
 
+/// Forwarding `NSWindowDelegate` proxy that preserves SwiftUI's internal `AppKitWindowDelegate`
+/// (critical for macOS 26 `NavigationSplitView` Stage Manager transitions, occlusion updates,
+/// Liquid Glass vibrancy, and toolbar sync) while intercepting only the close button.
 @MainActor
-final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+private final class MainWindowDelegateProxy: NSObject, NSWindowDelegate {
+    nonisolated(unsafe) weak var forwardDelegate: NSWindowDelegate?
+    let onShouldClose: (NSWindow) -> Bool
+    let onWillClose: (NSWindow) -> Void
+
+    init(
+        forwardDelegate: NSWindowDelegate?,
+        onShouldClose: @escaping (NSWindow) -> Bool,
+        onWillClose: @escaping (NSWindow) -> Void
+    ) {
+        self.forwardDelegate = forwardDelegate
+        self.onShouldClose = onShouldClose
+        self.onWillClose = onWillClose
+        super.init()
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if !onShouldClose(sender) {
+            return false
+        }
+        return forwardDelegate?.windowShouldClose?(sender) ?? true
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let win = notification.object as? NSWindow {
+            onWillClose(win)
+        }
+        forwardDelegate?.windowWillClose?(notification)
+    }
+
+    nonisolated override func responds(to aSelector: Selector!) -> Bool {
+        if super.responds(to: aSelector) { return true }
+        guard Thread.isMainThread, let forward = forwardDelegate else { return false }
+        return forward.responds(to: aSelector)
+    }
+
+    nonisolated override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        guard Thread.isMainThread, let forward = forwardDelegate, forward.responds(to: aSelector) else {
+            return nil
+        }
+        return forward
+    }
+}
+
+@MainActor
+final class PrismAppDelegate: NSObject, NSApplicationDelegate {
     let store = PrismStore()
     var dropzoneController: FloatingDropzoneController?
     weak var mainWindow: NSWindow?
+    private var mainWindowDelegateProxy: MainWindowDelegateProxy?
     var openWindowByID: ((String) -> Void)?
     var isTerminating = false
     private var hasCompletedAsyncShutdown = false
@@ -117,18 +166,33 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
     func attachMainWindow(_ window: NSWindow) {
         guard mainWindow !== window else { return }
         mainWindow = window
-        window.delegate = self
+        window.isReleasedWhenClosed = false
+
+        // Wrap SwiftUI's internal AppKitWindowDelegate instead of overwriting it so Stage Manager
+        // occlusion/focus/resize transitions never desync `NavigationSplitView` or sidebar vibrancy.
+        let existing = (window.delegate as? MainWindowDelegateProxy)?.forwardDelegate ?? window.delegate
+        let proxy = MainWindowDelegateProxy(
+            forwardDelegate: existing,
+            onShouldClose: { [weak self] win in
+                self?.handleMainWindowShouldClose(win) ?? true
+            },
+            onWillClose: { [weak self] win in
+                self?.handleMainWindowWillClose(win)
+            }
+        )
+        mainWindowDelegateProxy = proxy
+        window.delegate = proxy
     }
 
     /// Intercepts the top-left native red close traffic light button:
     /// hides the `NSWindow` via `orderOut(nil)` when `closeToTray` is enabled so `NavigationSplitView`
     /// and the sidebar stay mounted (zero reload, preserved scroll offset & width, no macOS 26
     /// scrollbar compositing glitches on reopen) while returning unused heap arenas to macOS.
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
+    private func handleMainWindowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === mainWindow, !isTerminating else { return true }
         if store.settings.general.closeToTray && !store.settings.general.hideTrayIcon {
             sender.orderOut(nil)
-            if store.settings.general.hideDockIcon {
+            if store.settings.general.hideDockIcon && NSApp.activationPolicy() != .accessory {
                 NSApp.setActivationPolicy(.accessory)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -141,9 +205,10 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
         }
     }
 
-    func windowWillClose(_ notification: Notification) {
-        guard let win = notification.object as? NSWindow, win === mainWindow else { return }
+    private func handleMainWindowWillClose(_ win: NSWindow) {
+        guard win === mainWindow else { return }
         mainWindow = nil
+        mainWindowDelegateProxy = nil
         if !isTerminating {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 malloc_zone_pressure_relief(nil, 0)
@@ -158,6 +223,7 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
             bringMainWindowToFront()
+            return false
         }
         return true
     }
@@ -212,7 +278,9 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
     }
 
     func bringMainWindowToFront() {
-        NSApp.setActivationPolicy(.regular)
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
         NSApp.activate(ignoringOtherApps: true)
         if let win = mainWindow ?? NSApp.windows.first(where: { $0.canBecomeMain && $0.identifier?.rawValue == "main" }) {
             if win.isMiniaturized {
@@ -248,7 +316,7 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
 }
 
 /// One-shot NSWindow resolver that hooks `viewDidMoveToWindow` once without firing on every SwiftUI update.
-private final class WindowBridgeNSView: NSView {
+final class WindowBridgeNSView: NSView {
     var onResolve: ((NSWindow) -> Void)?
     private weak var resolvedWindow: NSWindow?
 
@@ -260,7 +328,7 @@ private final class WindowBridgeNSView: NSView {
     }
 }
 
-private struct MainWindowAccessor: NSViewRepresentable {
+struct MainWindowAccessor: NSViewRepresentable {
     let onResolve: (NSWindow) -> Void
 
     func makeNSView(context: Context) -> WindowBridgeNSView {
@@ -319,12 +387,7 @@ private struct MainWindowRoot: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        MainSplitView(store: store)
-            .background {
-                MainWindowAccessor(onResolve: onAttachWindow)
-                    .frame(width: 0, height: 0)
-                    .allowsHitTesting(false)
-            }
+        MainSplitView(store: store, onAttachWindow: onAttachWindow)
             .prismThemed(appearance: store.settings.appearance)
             .onAppear {
                 onRegisterOpenWindow(openWindow)
@@ -361,6 +424,16 @@ struct PrismMacApp: App {
                     appDelegate.bringMainWindowToFront()
                 }
                 .keyboardShortcut("0", modifiers: .command)
+            }
+            CommandGroup(after: .textEditing) {
+                Button("搜索下载任务") {
+                    if appDelegate.openWindowByID == nil {
+                        appDelegate.registerOpenWindow(openWindow)
+                    }
+                    appDelegate.bringMainWindowToFront()
+                    appDelegate.store.searchFocusRequestID += 1
+                }
+                .keyboardShortcut("f", modifiers: .command)
             }
             CommandMenu("工具箱") {
                 Button("站点爬虫 (Site Grabber)…") {

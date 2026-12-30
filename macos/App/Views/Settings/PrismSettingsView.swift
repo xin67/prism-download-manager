@@ -121,7 +121,7 @@ struct PrismSettingsView: View {
                         Text("主题强调色")
                         Spacer()
                         Text(activeAccentTitle)
-                            .font(.caption)
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
 
@@ -311,11 +311,11 @@ struct PrismSettingsView: View {
                 }
                 if let notice = listTransferNotice {
                     Text(notice)
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(notice.hasPrefix("导入失败") || notice.hasPrefix("导出失败") ? PrismPalette.failed : PrismPalette.completed)
                 }
                 Text("支持 Prism 导出的 JSON 列表，或每行一条链接的纯文本 .txt 文件（自动打开批量勾选面板）。")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
         }
@@ -381,7 +381,7 @@ struct PrismSettingsView: View {
                     set: { v in Task { await store.patchSettings(["automation": ["enabled": v]]) } }
                 ))
                 Text("开启后，Antigravity 内置的 prism MCP（add_download / list_downloads / show_prism 等）可直接驱动本原生 SwiftUI 外壳。")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
 
@@ -407,7 +407,6 @@ struct PrismSettingsView: View {
                         }
                     }
                     .prismGlassButton(prominent: true)
-                    .controlSize(.small)
                 }
 
                 if let browsers = integrationStatus?.browsers {
@@ -416,7 +415,7 @@ struct PrismSettingsView: View {
                             Text(b.name ?? b.browser.capitalized)
                             Spacer()
                             Text(b.registered && b.pointsToThisHost ? "已注册连接" : "待修复")
-                                .font(.caption)
+                                .font(.subheadline)
                                 .foregroundStyle(b.registered && b.pointsToThisHost ? PrismPalette.completed : PrismPalette.paused)
                         }
                     }
@@ -426,11 +425,9 @@ struct PrismSettingsView: View {
                     Button("在 Finder 显示 Chromium 扩展目录") {
                         revealExtension(firefox: false)
                     }
-                    .controlSize(.small)
                     Button("在 Finder 显示 Firefox 扩展目录") {
                         revealExtension(firefox: true)
                     }
-                    .controlSize(.small)
                 }
             }
         }
@@ -456,7 +453,6 @@ struct PrismSettingsView: View {
                             toolStatus = try? await store.client.invoke("tool_status")
                         }
                     }
-                    .controlSize(.small)
 
                     Spacer()
 
@@ -470,7 +466,6 @@ struct PrismSettingsView: View {
                         }
                     }
                     .prismGlassButton(prominent: true)
-                    .controlSize(.small)
                 }
             }
 
@@ -541,11 +536,12 @@ struct PrismSettingsView: View {
     @ViewBuilder
     private func toolRow(name: String, info: ToolInfo?) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(name)
+                    .font(.body)
                 if let path = info?.path, !path.isEmpty {
                     Text(path)
-                        .font(.caption2.monospaced())
+                        .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -562,10 +558,10 @@ struct PrismSettingsView: View {
                     }
                 }()
                 Text(info.version.map { "\($0) · \(sourceLabel)" } ?? sourceLabel)
-                    .font(.caption.monospaced())
+                    .font(.subheadline.monospaced())
                     .foregroundStyle(info.source == "missing" ? PrismPalette.paused : PrismPalette.completed)
             } else {
-                Text("检测中…").font(.caption).foregroundStyle(.secondary)
+                Text("检测中…").font(.subheadline).foregroundStyle(.secondary)
             }
         }
     }

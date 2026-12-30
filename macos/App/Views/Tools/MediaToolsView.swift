@@ -45,23 +45,21 @@ struct MediaToolsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Text("待处理文件 (\(inspectedFiles.count))")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.headline)
                     if isInspecting {
                         ProgressView().controlSize(.small)
                         Text("正在分析媒体参数…")
-                            .font(.caption)
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 4)
                     Button("添加文件…") { pickFiles() }
                         .prismGlassButton()
-                        .controlSize(.small)
                     if !inspectedFiles.isEmpty {
                         Button("清空") {
                             inspectedFiles.removeAll()
                             shrinkPlans.removeAll()
                         }
-                        .controlSize(.small)
                     }
                 }
 
@@ -82,9 +80,9 @@ struct MediaToolsView: View {
                     List {
                         ForEach(Array(inspectedFiles.enumerated()), id: \.element.id) { idx, file in
                             HStack(spacing: 10) {
-                                VStack(alignment: .leading, spacing: 2) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     Text(file.name)
-                                        .font(.callout.weight(.medium))
+                                        .font(.body.weight(.medium))
                                         .lineLimit(1)
                                     HStack(spacing: 8) {
                                         Text(PrismFormat.bytes(file.size))
@@ -100,7 +98,7 @@ struct MediaToolsView: View {
                                                 .foregroundStyle(accentColor)
                                         }
                                     }
-                                    .font(.caption.monospacedDigit())
+                                    .font(.subheadline.monospacedDigit())
                                     .foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 4)
@@ -109,7 +107,8 @@ struct MediaToolsView: View {
                                     refreshShrinkPlans()
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
-                                        .foregroundStyle(.tertiary)
+                                        .font(.body)
+                                        .foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -157,7 +156,7 @@ struct MediaToolsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("处理任务队列 (\(store.mediaJobs.count))")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.headline)
                     Spacer()
                     if store.mediaJobs.contains(where: { $0.state == .done || $0.state == .failed || $0.state == .cancelled }) {
                         Button("清理已结束记录") {
@@ -166,14 +165,13 @@ struct MediaToolsView: View {
                                 await store.refreshMediaJobs()
                             }
                         }
-                        .controlSize(.small)
                     }
                 }
 
                 if store.mediaJobs.isEmpty {
                     Text("暂无正在运行或历史转码任务。")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                         .padding(.vertical, 4)
                 } else {
                     List(store.mediaJobs) { job in
@@ -181,11 +179,11 @@ struct MediaToolsView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Text(job.name)
-                                        .font(.callout.weight(.medium))
+                                        .font(.body.weight(.medium))
                                         .lineLimit(1)
                                     Spacer(minLength: 6)
                                     Text(jobStateLabel(job.state))
-                                        .font(.caption)
+                                        .font(.subheadline.weight(.medium))
                                         .foregroundStyle(jobStateColor(job.state))
                                 }
                                 if job.state == .running || job.state == .preparing {
@@ -196,16 +194,16 @@ struct MediaToolsView: View {
                                 HStack {
                                     if let after = job.after {
                                         Text("\(PrismFormat.bytes(job.before)) → \(PrismFormat.bytes(after))")
-                                            .font(.caption.monospacedDigit())
+                                            .font(.subheadline.monospacedDigit())
                                             .foregroundStyle(PrismPalette.completed)
                                     } else {
                                         Text("原始大小 \(PrismFormat.bytes(job.before))")
-                                            .font(.caption.monospacedDigit())
+                                            .font(.subheadline.monospacedDigit())
                                             .foregroundStyle(.secondary)
                                     }
                                     if let detail = job.detail, job.state == .failed {
                                         Text(detail)
-                                            .font(.caption2)
+                                            .font(.subheadline)
                                             .foregroundStyle(PrismPalette.failed)
                                             .lineLimit(1)
                                     }
@@ -216,14 +214,12 @@ struct MediaToolsView: View {
                                 Button("定位文件") {
                                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: out)])
                                 }
-                                .controlSize(.small)
                             } else if job.state == .running || job.state == .queued || job.state == .preparing {
                                 Button("取消") {
                                     Task {
                                         try? await store.client.invokeVoid("media_cancel", paramsDict: ["id": job.id])
                                     }
                                 }
-                                .controlSize(.small)
                             }
                         }
                     }
@@ -358,7 +354,6 @@ struct MediaToolsView: View {
             refreshShrinkPlans()
         }
         .prismGlassButton(prominent: Int(targetMB) == Int(mb))
-        .controlSize(.small)
     }
 
     private func jobStateLabel(_ st: MediaJobState) -> String {

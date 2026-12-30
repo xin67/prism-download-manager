@@ -196,6 +196,7 @@ public struct PrismStatusPill: View {
     public let status: DownloadStatus
     public let detail: String?
     @Environment(\.prismAccentColor) private var accentColor
+    @Environment(\.backgroundProminence) private var backgroundProminence
 
     public init(status: DownloadStatus, detail: String? = nil) {
         self.status = status
@@ -203,17 +204,18 @@ public struct PrismStatusPill: View {
     }
 
     public var body: some View {
+        let isProminent = backgroundProminence == .increased
         let color = PrismPalette.statusColor(status, accent: accentColor)
         HStack(spacing: 4) {
             Image(systemName: PrismPalette.statusIcon(status))
-                .font(.caption2.weight(.semibold))
+                .font(.caption.weight(.semibold))
             Text(detail?.isEmpty == false ? detail! : status.localizedTitle)
-                .font(.caption.weight(.medium))
+                .font(.subheadline.weight(.medium))
                 .lineLimit(1)
         }
-        .foregroundStyle(color)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(color.opacity(0.13), in: Capsule())
+        .foregroundStyle(isProminent ? Color.white : color)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 3.5)
+        .background(isProminent ? Color.white.opacity(0.22) : color.opacity(0.14), in: Capsule())
     }
 }
